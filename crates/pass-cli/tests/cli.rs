@@ -207,11 +207,37 @@ fn real_run_writes_every_output_and_its_config_replays_it() {
     let second = work.results();
     assert_eq!(second.keys().collect::<Vec<_>>(), first.keys().collect::<Vec<_>>());
     for (name, content) in &first {
-        assert!(
-            second[name] == *content,
-            "{name} differs after replaying the written config"
-        );
+        if second[name] != *content {
+            let detail = if name.ends_with(".png") {
+                pixel_difference(content, &second[name])
+            } else {
+                String::new()
+            };
+            panic!("{name} differs after replaying the written config {detail}");
+        }
     }
+}
+
+/// Where two renderings differ, so a failure on a remote runner is diagnosable.
+fn pixel_difference(a: &[u8], b: &[u8]) -> String {
+    let decode = |bytes| image::load_from_memory(bytes).unwrap().to_rgb8();
+    let (a, b) = (decode(a), decode(b));
+    let differing: Vec<_> = a
+        .enumerate_pixels()
+        .filter(|(x, y, p)| b.get_pixel(*x, *y) != *p)
+        .map(|(x, y, p)| (x, y, p.0, b.get_pixel(x, y).0))
+        .collect();
+    let x = differing.iter().map(|d| d.0);
+    let y = differing.iter().map(|d| d.1);
+    format!(
+        "({} pixels, x {:?}..{:?}, y {:?}..{:?}, first (x, y, before, after): {:?})",
+        differing.len(),
+        x.clone().min(),
+        x.max(),
+        y.clone().min(),
+        y.max(),
+        &differing[..differing.len().min(5)]
+    )
 }
 
 #[test]

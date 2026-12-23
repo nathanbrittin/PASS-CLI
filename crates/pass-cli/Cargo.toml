@@ -29,3 +29,4 @@ plotters-svg = { version = "0.3.7", features = ["bitmap_encoder"] }
 [dev-dependencies]
 serde_json.workspace = true
 tempfile = "3"
+image = { version = "0.24", default-features = false, features = ["png"] }
