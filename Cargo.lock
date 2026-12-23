@@ -787,7 +787,7 @@ checksum = "1a80800c0488c3a21695ea981a54918fbb37abf04f4d0720c453632255e2ff0e"
 
 [[package]]
 name = "pass-cli"
-version = "2.1.0"
+version = "2.1.1"
 dependencies = [
  "image",
  "pass-core",
@@ -802,7 +802,7 @@ dependencies = [
 
 [[package]]
 name = "pass-core"
-version = "2.1.0"
+version = "2.1.1"
 dependencies = [
  "colorous",
  "flate2",
@@ -814,7 +814,7 @@ dependencies = [
 
 [[package]]
 name = "pass-wasm"
-version = "2.1.0"
+version = "2.1.1"
 dependencies = [
  "console_error_panic_hook",
  "js-sys",

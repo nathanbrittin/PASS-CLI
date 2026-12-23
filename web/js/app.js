@@ -12,7 +12,7 @@ import { NetworkView } from './views/network.js';
 import { SettingsForm } from './views/settings.js';
 import { $, formatCount, h, metricLabel, setupTabs } from './views/util.js';
 
-const VERSION = '2.1.0';
+const VERSION = '2.1.1';
 /** Longest side of the pooled overview image. */
 const OVERVIEW_SIDE = 2048;
 const STAGES = {

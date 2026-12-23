@@ -144,7 +144,6 @@ function mount(container) {
 
   const update = () => {
     toggle.textContent = `Usage statistics: ${consented() ? 'on' : 'off'}`;
-    toggle.setAttribute('aria-expanded', String(card !== null));
   };
   const close = () => {
     card?.remove();
@@ -154,10 +153,10 @@ function mount(container) {
   const choose = (choice) => {
     storeChoice(choice);
     close();
-    toggle.focus();
+    toggle.focus({ preventScroll: true });
   };
   const open = () => {
-    card = element('section', '', 'usage-card');
+    card = element('dialog', '', 'usage-card');
     card.setAttribute('aria-label', 'Usage statistics');
     card.append(
       element('h2', 'Share anonymous usage statistics?'),
@@ -173,7 +172,7 @@ function mount(container) {
       dismiss.type = 'button';
       dismiss.addEventListener('click', () => {
         close();
-        toggle.focus();
+        toggle.focus({ preventScroll: true });
       });
       card.append(element('p', 'Your browser sends Global Privacy Control, so statistics stay off.'), dismiss);
     } else {
@@ -185,11 +184,21 @@ function mount(container) {
       card.append(element('p', 'You can change this at any time with the “Usage statistics” button.'),
         accept, decline);
     }
+    // Modal, so the question is answered before the site is used. Escape only
+    // dismisses it once there is an earlier answer to keep.
+    card.addEventListener('cancel', (event) => {
+      if (storedChoice() === null && !privacySignal()) event.preventDefault();
+    });
+    card.addEventListener('close', close);
     container.append(card);
+    card.showModal();
+    // Neither answer is preselected, so a stray Enter cannot consent.
+    card.tabIndex = -1;
+    card.focus();
     update();
   };
 
-  toggle.addEventListener('click', () => (card ? close() : open()));
+  toggle.addEventListener('click', open);
   container.append(toggle);
   if (storedChoice() === null && !privacySignal()) open();
   else update();
@@ -203,7 +212,7 @@ export const usage = {
     return consented();
   },
 
-  /** Mounts the consent card (until answered) and the settings button into `container`. */
+  /** Mounts the settings button into `container` and, until answered, asks for consent in a modal dialog. */
   init(container) {
     mount(container);
   },

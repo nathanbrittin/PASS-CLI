@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.1.1
+
+- The optional usage-statistics question is now a dialog answered before using the site, instead of a card below everything else. Declining leaves every feature available.
+
 ## 2.1.0
 
 **Scores of mixed-polarity runs differ from 2.0.0.**
