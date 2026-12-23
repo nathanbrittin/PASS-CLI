@@ -14,8 +14,10 @@ use mzdata::{
         DetailLevel,
     },
     meta::MSDataFileMetadata,
+    params::ControlledVocabulary,
     spectrum::{
-        bindata::BinaryCompressionType, ArrayType, BinaryDataArrayType, DataArray, MultiLayerSpectrum, SignalContinuity,
+        bindata::BinaryCompressionType, ArrayType, BinaryDataArrayType, DataArray, MultiLayerSpectrum, ScanPolarity,
+        SignalContinuity,
     },
 };
 use std::{
@@ -26,11 +28,11 @@ use std::{
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ReadStats {
-    /// Spectra handed to the sink.
+    /// Spectra with peaks.
     pub spectra: u32,
-    /// Spectra with no peaks (not handed to the sink).
+    /// MS1 and MS2 spectra without peaks.
     pub empty: u32,
-    /// Spectra that are neither MS1 nor MS2 (not handed to the sink).
+    /// Spectra that are neither MS1 nor MS2 (never handed to a sink).
     pub other_level: u32,
 }
 
@@ -41,6 +43,16 @@ const BUFFER_BYTES: usize = 64 * 1024;
 /// Trailing non-whitespace bytes kept; must hold `</indexedmzML>`.
 const TAIL_BYTES: usize = 32;
 
+/// What the file says about the run as a whole.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RunInfo {
+    pub stats: ReadStats,
+    /// Instrument model named in the file; never empty.
+    pub instrument: Option<String>,
+    /// The input was gzip-compressed.
+    pub gzip: bool,
+}
+
 /// Calls `sink` once per non-empty MS1 or MS2 spectrum, in file order.
 ///
 /// Returns `Error::Format` for anything that would otherwise yield silently
@@ -49,15 +61,32 @@ const TAIL_BYTES: usize = 32;
 ///
 /// Truncation is only detectable at the end of the input, so the sink may have
 /// received spectra before an error is returned; discard them in that case.
-pub fn read_mzml<R: Read>(mut reader: R, sink: &mut dyn FnMut(RawSpectrum)) -> Result<ReadStats> {
+pub fn read_mzml<R: Read>(reader: R, sink: &mut dyn FnMut(RawSpectrum)) -> Result<ReadStats> {
+    let info = read_run(reader, &mut |spectrum| {
+        if !spectrum.mz.is_empty() {
+            sink(spectrum);
+        }
+        Ok(())
+    })?;
+    Ok(info.stats)
+}
+
+/// As [`read_mzml`], but `sink` also receives MS1 and MS2 spectra without
+/// peaks, and may stop the reading with an error.
+pub fn read_run<R: Read>(mut reader: R, sink: &mut dyn FnMut(RawSpectrum) -> Result<()>) -> Result<RunInfo> {
     let magic = read_prefix(&mut reader, GZIP_MAGIC.len())?;
     let gzip = magic == GZIP_MAGIC;
     let source = io::Cursor::new(magic).chain(reader);
-    if gzip {
+    let parsed = if gzip {
         read_document(Tracked::new(MultiGzDecoder::new(source), true), sink)
     } else {
         read_document(Tracked::new(source, false), sink)
-    }
+    }?;
+    Ok(RunInfo {
+        stats: parsed.stats,
+        instrument: parsed.instrument,
+        gzip,
+    })
 }
 
 fn read_prefix(reader: &mut impl Read, len: usize) -> io::Result<Vec<u8>> {
@@ -66,7 +95,7 @@ fn read_prefix(reader: &mut impl Read, len: usize) -> io::Result<Vec<u8>> {
     Ok(prefix)
 }
 
-fn read_document<R: Read>(mut source: Tracked<R>, sink: &mut dyn FnMut(RawSpectrum)) -> Result<ReadStats> {
+fn read_document<R: Read>(mut source: Tracked<R>, sink: &mut dyn FnMut(RawSpectrum) -> Result<()>) -> Result<Parsed> {
     let head = read_prefix(&mut source, HEAD_BYTES);
     source.check()?;
     let head = head?;
@@ -102,7 +131,7 @@ fn read_document<R: Read>(mut source: Tracked<R>, sink: &mut dyn FnMut(RawSpectr
             parsed.found
         )));
     }
-    Ok(parsed.stats)
+    Ok(parsed)
 }
 
 fn format_error(message: &str) -> Error {
@@ -232,15 +261,44 @@ struct Parsed {
     found: u32,
     /// The parser error that ended the loop, if any.
     stopped: Option<String>,
+    instrument: Option<String>,
 }
 
-fn parse_spectra<R: Read>(input: R, sink: &mut dyn FnMut(RawSpectrum)) -> Result<Parsed> {
+/// Model name of the default instrument configuration, else of the first one
+/// that names a model.
+fn instrument_model(metadata: &impl MSDataFileMetadata) -> Option<String> {
+    let configurations = metadata.instrument_configurations();
+    let default = metadata.run_description().and_then(|run| run.default_instrument_id);
+    let mut ids: Vec<u32> = configurations.keys().copied().collect();
+    ids.sort_unstable_by_key(|&id| (Some(id) != default, id));
+    ids.into_iter().find_map(|id| {
+        configurations[&id].params.iter().find_map(|param| {
+            let value = param.value.to_string();
+            // MS:1000031 is the generic "instrument model" term; a specific
+            // model is a term of its own, named after it and without a value.
+            let generic = param.accession == Some(1000031)
+                || param.name.eq_ignore_ascii_case("instrument model")
+                || param.name.eq_ignore_ascii_case("instrument name");
+            let name = if generic {
+                value.trim()
+            } else if value.is_empty() && param.controlled_vocabulary == Some(ControlledVocabulary::MS) {
+                param.name.trim()
+            } else {
+                return None;
+            };
+            (!name.is_empty()).then(|| name.to_owned())
+        })
+    })
+}
+
+fn parse_spectra<R: Read>(input: R, sink: &mut dyn FnMut(RawSpectrum) -> Result<()>) -> Result<Parsed> {
     let mut reader: MzMLReader<R> =
         guard(|| MzMLReader::with_buffer_capacity_and_detail_level(input, BUFFER_BYTES, DetailLevel::Lazy))?;
     if reader.state == MzMLParserState::ParserError {
         return Err(format_error("the mzML header is damaged or incomplete"));
     }
     let declared = reader.spectrum_count_hint();
+    let instrument = instrument_model(&reader);
 
     let mut stats = ReadStats::default();
     let mut found = 0u32;
@@ -260,24 +318,25 @@ fn parse_spectra<R: Read>(input: R, sink: &mut dyn FnMut(RawSpectrum)) -> Result
             stats.other_level += 1;
             continue;
         }
-        match convert(index, spectrum).map_err(Error::Format)? {
-            Some(raw) => {
-                stats.spectra += 1;
-                sink(raw);
-            }
-            None => stats.empty += 1,
+        let raw = convert(index, spectrum).map_err(Error::Format)?;
+        if raw.mz.is_empty() {
+            stats.empty += 1;
+        } else {
+            stats.spectra += 1;
         }
+        sink(raw)?;
     };
     Ok(Parsed {
         stats,
         declared,
         found,
         stopped,
+        instrument,
     })
 }
 
-/// Returns `None` for a spectrum without peaks.
-fn convert(index: u32, spectrum: MultiLayerSpectrum) -> std::result::Result<Option<RawSpectrum>, String> {
+/// A spectrum without peaks has empty `mz` and `intensity`.
+fn convert(index: u32, spectrum: MultiLayerSpectrum) -> std::result::Result<RawSpectrum, String> {
     let description = spectrum.description;
     let fail = |reason: String| format!("spectrum {index} ({}): {reason}", description.id);
 
@@ -290,9 +349,6 @@ fn convert(index: u32, spectrum: MultiLayerSpectrum) -> std::result::Result<Opti
             mz.len(),
             intensity.len()
         )));
-    }
-    if mz.is_empty() {
-        return Ok(None);
     }
     if !mz.iter().all(|v| v.is_finite()) {
         return Err(fail("an m/z value is not a finite number".to_owned()));
@@ -332,7 +388,13 @@ fn convert(index: u32, spectrum: MultiLayerSpectrum) -> std::result::Result<Opti
         .and_then(|z| u8::try_from(z.unsigned_abs()).ok())
         .unwrap_or(0);
 
-    Ok(Some(RawSpectrum {
+    let polarity = match description.polarity {
+        ScanPolarity::Positive => 1,
+        ScanPolarity::Negative => -1,
+        ScanPolarity::Unknown => 0,
+    };
+
+    Ok(RawSpectrum {
         index,
         scan: scan_number(&description.id).unwrap_or(index + 1),
         ms_level: description.ms_level,
@@ -341,11 +403,12 @@ fn convert(index: u32, spectrum: MultiLayerSpectrum) -> std::result::Result<Opti
         rt_s: (description.acquisition.start_time() * 60.0) as f32,
         precursor_mz,
         charge,
+        polarity,
         tic,
         bpi,
         mz,
         intensity,
-    }))
+    })
 }
 
 fn scan_number(native_id: &str) -> Option<u32> {

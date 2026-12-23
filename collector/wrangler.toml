@@ -1,0 +1,27 @@
+name = "pass-usage"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+[vars]
+# Origin of the website (scheme and host only, no path or trailing slash).
+ALLOWED_ORIGIN = "https://YOUR-NAME.github.io"
+# Counters older than this are deleted by the daily trigger below.
+RETENTION_DAYS = "400"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "pass-usage"
+# Replace with the id printed by `wrangler d1 create pass-usage`.
+database_id = "00000000-0000-0000-0000-000000000000"
+
+[[ratelimits]]
+name = "LIMITER"
+namespace_id = "1001"
+simple = { limit = 60, period = 60 }
+
+[triggers]
+crons = ["17 3 * * *"]
+
+# No request logs or traces are kept.
+[observability]
+enabled = false

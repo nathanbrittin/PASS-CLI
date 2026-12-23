@@ -5,14 +5,17 @@
 //!
 //! Pipeline: [`mzml::read_mzml`] -> [`preprocess::Preparer`] -> [`similarity`]
 //! -> [`tile`] (scores in blocks, never requiring the full matrix) -> [`graph`],
-//! [`color`], [`export`].
+//! [`color`], [`export`]. [`raw`] keeps the unprocessed spectra and [`library`]
+//! searches the MS2 spectra in a spectral library.
 
 pub mod color;
 pub mod export;
 pub mod graph;
+pub mod library;
 pub mod mzml;
 pub mod params;
 pub mod preprocess;
+pub mod raw;
 pub mod similarity;
 pub mod spectrum;
 pub mod tile;
@@ -24,9 +27,11 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 #[derive(Debug)]
 pub enum Error {
-    /// The input is not a readable mzML file, or uses an unsupported encoding.
+    /// The input is not a readable mzML or library file, or uses an unsupported encoding.
     Format(String),
     InvalidParams(String),
+    /// The input is too large to hold in memory.
+    TooLarge(String),
     Io(std::io::Error),
 }
 
@@ -35,6 +40,7 @@ impl std::fmt::Display for Error {
         match self {
             Error::Format(m) => write!(f, "invalid input file: {m}"),
             Error::InvalidParams(m) => write!(f, "invalid parameters: {m}"),
+            Error::TooLarge(m) => write!(f, "not enough memory: {m}"),
             Error::Io(e) => write!(f, "I/O error: {e}"),
         }
     }

@@ -12,15 +12,23 @@
 
 ## Use it in the browser
 
-Open the site, drop an `.mzML` or `.mzML.gz` file, and choose an MS level and metric. **Nothing is uploaded**: the file is read and analysed on your own computer.
+Open the site, drop an `.mzML` or `.mzML.gz` file, and explore it or compare its spectra. **Your files are never uploaded**: they are read and analysed on your own computer.
 
+- Run summary: MS levels, retention-time and m/z range, polarity, profile or centroid data, instrument
+- Raw-data explorer: TIC and base-peak chromatograms, MS1 and MS2 spectrum viewer, scan table searchable by scan number, retention time or precursor m/z
+- Extracted-ion chromatograms for several m/z values (ppm or Da), with an adduct calculator
+- Spectral library search against your own MSP or MGF file, including analog search; hits are candidates, not identifications
 - Heatmap with retention-time axes, colour bar and TIC/BPI traces; zoom to exact cells
 - Mirror plot of any pair, showing direct and precursor-shifted peak matches
 - Molecular network and score histogram
 - Ordering by retention time, precursor m/z or hierarchical clustering
-- Export of the score matrix (CSV, TSV, JSON), network (CSV, GraphML), spectrum table and figures
+- Export of the score matrix (CSV, TSV, JSON), network (CSV, GraphML), spectrum table, chromatograms, spectra, library candidates (CSV) and figures
 
 "Try an example" loads a small synthetic run if you have no file to hand.
+
+### Usage statistics
+
+The site can optionally count which features are used and what kinds of file load. It is off unless the person who deploys the site configures a collector **and** the visitor accepts; Global Privacy Control keeps it off. Only fixed categories are sent: load outcome, ranges for file size and spectrum counts, gzip, profile and polarity, instrument family, and the names of features used. No file names, file content, results, error messages or identifiers leave the browser. What is collected, and how to run the collector, is described in [collector/README.md](collector/README.md).
 
 ## Use the command line
 
@@ -85,9 +93,15 @@ For MS2, each metric has a `modified-` form that also matches peaks offset by th
 
 Cosine, weighted cosine and their modified forms agree with [matchms](https://github.com/matchms/matchms), and entropy with [ms_entropy](https://github.com/YuanyueLi/MSEntropy), to the 4 decimals exported.
 
+Spectra of opposite polarity, when both polarities are known, score 0 in every all-vs-all metric.
+
 ### Networks
 
 An edge needs a score of at least 0.7, at least 6 matched peaks, and each spectrum in the other's 10 best. Edges are added strongest first, skipping any that would make a cluster larger than 100.
+
+### Library search
+
+MS2 spectra are compared with the entries of an MSP or MGF file, after the MS2 preprocessing below is applied to both. `cosine` and `entropy` consider entries of compatible ion mode within the precursor tolerance; `modified-cosine` and `modified-entropy` search for analogues without a precursor filter. A high score marks a candidate, not a confirmed identification.
 
 ## Large files
 
@@ -113,6 +127,7 @@ crates/pass-core   calculations
 crates/pass-cli    command line
 crates/pass-wasm   WebAssembly bindings
 web/               the website (plain JavaScript modules)
+collector/         optional usage-statistics collector (Cloudflare Worker)
 ```
 
 Before a pull request: `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace --release`.

@@ -2,7 +2,8 @@ use flate2::{write::GzEncoder, Compression};
 use mzdata::spectrum::{bindata::BinaryCompressionType, ArrayType, BinaryDataArrayType, DataArray};
 use pass_core::{
     mzml::{read_mzml, ReadStats},
-    Error, RawSpectrum,
+    preprocess::load_with_raw,
+    Error, Params, RawSpectrum,
 };
 use std::{fs, io::Write, path::PathBuf};
 
@@ -382,4 +383,112 @@ fn rejects_input_that_is_not_mzml() {
     }
     let mzxml = b"<?xml version=\"1.0\"?><mzXML><msRun></msRun></mzXML>";
     assert!(format_message(mzxml).contains("msconvert"));
+}
+
+/// A spectrum with a scan start time in minutes and a polarity term.
+fn timed(scan: u32, level: u8, minutes: f32, polarity: &str, extra: &str, arrays: &str) -> String {
+    let time = format!(
+        r#"<scanList count="1"><scan><cvParam cvRef="MS" accession="MS:1000016" name="scan start time" value="{minutes}" unitCvRef="UO" unitAccession="UO:0000031" unitName="minute"/></scan></scanList>"#
+    );
+    let polarity = match polarity {
+        "+" => cv("MS:1000130", "positive scan", ""),
+        "-" => cv("MS:1000129", "negative scan", ""),
+        _ => String::new(),
+    };
+    spectrum(
+        &format!("scan={scan}"),
+        level,
+        &format!("{polarity}{time}{extra}"),
+        arrays,
+    )
+}
+
+/// Positive MS1 and MS2, negative MS1, MS1 without peaks, MS3, MS2 without peaks.
+fn mixed_run() -> String {
+    let precursor = format!(
+        r#"<precursorList count="1"><precursor><selectedIonList count="1"><selectedIon>{}</selectedIon></selectedIonList></precursor></precursorList>"#,
+        cv("MS:1000744", "selected ion m/z", "200.0"),
+    );
+    let instrument = format!(
+        r#"<instrumentConfigurationList count="1"><instrumentConfiguration id="IC1">{}{}</instrumentConfiguration></instrumentConfigurationList>"#,
+        cv("MS:1001911", "Q Exactive", ""),
+        cv("MS:1000529", "instrument serial number", "123"),
+    );
+    let none = peaks(&[], &[]);
+    document_with(
+        &instrument,
+        6,
+        &[
+            timed(1, 1, 1.0, "+", "", &peaks(&[100.0, 100.004, 200.0], &[10.0, 5.0, 7.0])),
+            timed(2, 2, 1.5, "+", &precursor, &peaks(&[50.0], &[1.0])),
+            timed(3, 1, 2.0, "-", "", &peaks(&[100.0], &[3.0])),
+            timed(4, 1, 3.0, "+", "", &none),
+            timed(5, 3, 3.5, "+", "", &peaks(&[60.0], &[1.0])),
+            timed(6, 2, 4.0, "+", &precursor, &none),
+        ],
+    )
+}
+
+#[test]
+fn reads_polarity_and_keeps_every_spectrum_unprocessed() {
+    let xml = mixed_run();
+    let (_, spectra) = read(xml.as_bytes()).unwrap();
+    let polarities: Vec<i8> = spectra.iter().map(|s| s.polarity).collect();
+    assert_eq!(polarities, [1, 1, -1]);
+
+    let params = Params::default();
+    let (dataset, raw) = load_with_raw(xml.as_bytes(), None::<&[u8]>, &params).unwrap();
+    assert_eq!(dataset.ms1.meta.iter().map(|m| m.polarity).collect::<Vec<_>>(), [1, -1]);
+    assert!(dataset.warnings.iter().any(|w| w.contains("positive and negative")));
+
+    let scans = raw.scans();
+    assert_eq!(scans.level, [1, 2, 1, 1, 2]);
+    assert_eq!(scans.scan, [1, 2, 3, 4, 6]);
+    assert_eq!(scans.rt, [1.0, 1.5, 2.0, 3.0, 4.0]);
+    assert_eq!(scans.polarity, [1, 1, -1, 1, 1]);
+    assert_eq!(scans.peaks, [3, 1, 1, 0, 0]);
+    assert_eq!(scans.parent, [-1, 0, -1, -1, 3]);
+    assert_eq!(scans.precursor_mz, [0.0, 200.0, 0.0, 0.0, 200.0]);
+    assert_eq!(scans.tic, [22.0, 1.0, 3.0, 0.0, 0.0]);
+    assert_eq!(scans.bpi, [10.0, 1.0, 3.0, 0.0, 0.0]);
+    assert_eq!(scans.bpmz, [100.0, 50.0, 100.0, 0.0, 0.0]);
+    // Peaks closer than the tolerance are not merged here.
+    assert_eq!(raw.peaks(0).0, [100.0, 100.004, 200.0]);
+    assert_eq!(raw.peaks(0).1, [10.0, 5.0, 7.0]);
+    assert!(raw.peaks(3).0.is_empty());
+    assert_eq!(raw.indices_with_peaks(2), [1]);
+
+    let summary = raw.summary();
+    assert_eq!((summary.spectra, summary.ms1, summary.ms2), (5, 3, 2));
+    assert_eq!((summary.rt_min, summary.rt_max), (1.0, 4.0));
+    assert_eq!((summary.mz_min, summary.mz_max), (50.0, 200.0));
+    assert_eq!(summary.polarity, "mixed");
+    assert_eq!(summary.instrument.as_deref(), Some("Q Exactive"));
+    assert!(!summary.profile && !summary.compressed);
+
+    let (_, zipped) = load_with_raw(&gzip(xml.as_bytes())[..], None::<&[u8]>, &params).unwrap();
+    assert!(zipped.summary().compressed);
+}
+
+#[test]
+fn extracts_ion_chromatograms_from_raw_ms1_peaks() {
+    let xml = mixed_run();
+    let (_, raw) = load_with_raw(xml.as_bytes(), None::<&[u8]>, &Params::default()).unwrap();
+
+    let all = raw.xic(100.0, 0.01, 0.0, 0).unwrap();
+    assert_eq!(all.index, [0, 2, 3]);
+    assert_eq!(all.rt, [1.0, 2.0, 3.0]);
+    assert_eq!(all.intensity, [15.0, 3.0, 0.0]);
+
+    let positive = raw.xic(100.0, 0.001, 0.0, 1).unwrap();
+    assert_eq!(positive.index, [0, 3]);
+    assert_eq!(positive.intensity, [10.0, 0.0]);
+
+    // 50 ppm of 100 is 0.005, wider than the 0.001 Da given.
+    let negative = raw.xic(100.0, 0.001, 50.0, -1).unwrap();
+    assert_eq!(negative.index, [2]);
+    assert_eq!(negative.intensity, [3.0]);
+    assert_eq!(raw.xic(100.0, 0.001, 50.0, 1).unwrap().intensity, [15.0, 0.0]);
+
+    assert!(raw.xic(0.0, 0.01, 0.0, 0).is_err());
 }

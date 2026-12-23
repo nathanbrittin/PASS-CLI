@@ -18,7 +18,15 @@ function scoreTile(job) {
   return { value: { values, matched }, transfer: [values.buffer, matched.buffer] };
 }
 
-const KINDS = { block: scoreBlock, tile: scoreTile };
+function searchBlock(job) {
+  const hits = wasm.searchBlock(
+    job.queries, job.entries, job.metric, job.level, job.precursorDa, job.precursorPpm, job.minScore,
+    job.minMatched, job.topK,
+  );
+  return { value: hits, transfer: [hits.buffer] };
+}
+
+const KINDS = { block: scoreBlock, tile: scoreTile, search: searchBlock };
 
 self.onmessage = ({ data: { port } }) => {
   port.onmessage = async ({ data: job }) => {

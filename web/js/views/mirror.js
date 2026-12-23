@@ -1,4 +1,5 @@
 // Mirror plot of two spectra with their matched peaks.
+import { usage } from '../telemetry.js';
 import {
   $, formatCount, formatPrecursor, h, metricLabel, niceStep, PRINT, saveBlob, svg, theme,
 } from './util.js';
@@ -12,9 +13,10 @@ const BOTTOM = 62;
 
 /**
  * Self-contained SVG: presentation attributes only, so it renders anywhere.
- * `drawCaption` is off on screen, where the dialog shows the caption as text.
+ * `titles` names the top and bottom spectrum. `drawCaption` is off on screen,
+ * where the dialog shows the caption as text.
  */
-function mirrorSvg(pair, level, caption, pal, drawCaption = true) {
+function mirrorSvg(pair, level, titles, caption, pal, drawCaption = true) {
   const { a, b, matches } = pair;
   let low = Infinity;
   let high = -Infinity;
@@ -44,17 +46,14 @@ function mirrorSvg(pair, level, caption, pal, drawCaption = true) {
   const root = svg('svg', {
     viewBox: `0 0 ${WIDTH} ${HEIGHT}`, width: WIDTH, height: HEIGHT,
     'font-family': 'system-ui, sans-serif', role: 'img',
-    'aria-label': `Mirror plot of scan ${a.label} above and scan ${b.label} below. ${caption}`,
+    'aria-label': `Mirror plot. ${titles[0]} above; ${titles[1]} below. ${caption}`,
   });
   root.append(svg('rect', { width: WIDTH, height: HEIGHT, fill: pal.bg }));
 
-  const describe = (spectrum) => `Scan ${spectrum.label}, ${spectrum.rt.toFixed(2)} min`
-    + (level === 2 ? `, precursor m/z ${formatPrecursor(spectrum.precursorMz)}` : '');
   root.append(
-    text(LEFT, 20, `Top: ${describe(a)}`, { 'font-weight': 'bold' }),
-    text(LEFT, HEIGHT - 10, `Bottom: ${describe(b)}`, { 'font-weight': 'bold' }),
+    text(LEFT, 20, titles[0], { 'font-weight': 'bold' }),
+    text(LEFT, HEIGHT - 10, titles[1], { 'font-weight': 'bold' }),
     text(LEFT, 40, drawCaption ? caption : '', { fill: pal.muted }));
-
   // Legend: colour and marker shape both identify the match type.
   const marker = (x, y, kind) => (kind === 'shifted'
     ? svg('path', { d: `M${x} ${y - 4}l4 4l-4 4l-4-4z`, fill: pal.shifted })
@@ -121,6 +120,10 @@ function mirrorSvg(pair, level, caption, pal, drawCaption = true) {
   return root;
 }
 
+const precursorText = (spectrum) => `precursor m/z ${formatPrecursor(spectrum.precursorMz)}`;
+/** Compound names can be far wider than the figure. */
+const shorten = (name) => (name.length > 70 ? `${name.slice(0, 69)}\u2026` : name);
+
 export class MirrorDialog {
   constructor({ engine, onError }) {
     this.engine = engine;
@@ -134,33 +137,59 @@ export class MirrorDialog {
     this.dialog.addEventListener('close', () => { this.sequence++; });
   }
 
-  /** `i` and `j` are display positions. */
-  async open(analysis, i, j) {
+  /** Two spectra of an analysis; `i` and `j` are display positions. */
+  open(analysis, i, j) {
+    const { level, metric } = analysis;
+    const title = (side, spectrum) => `${side}: Scan ${spectrum.label}, ${spectrum.rt.toFixed(2)} min`
+      + (level === 2 ? `, ${precursorText(spectrum)}` : '');
+    return this.request('Mirror plot', () => this.engine.pair(analysis, i, j), {
+      level,
+      metric,
+      titles: ({ a, b }) => [title('Top', a), title('Bottom', b)],
+      name: ({ a, b }) => `mirror_${a.label}_${b.label}`,
+    });
+  }
+
+  /** A query spectrum of the run against a library candidate. */
+  openMatch(queryIndex, libraryIndex, metric) {
+    return this.request('Mirror plot: library candidate', () => this.engine.libraryMatch(queryIndex, libraryIndex, metric), {
+      level: 2,
+      metric,
+      titles: ({ a, b }) => [
+        `Query: scan ${a.label}, ${a.rt.toFixed(2)} min, ${precursorText(a)}`,
+        `Library candidate: ${shorten(b.label)}, ${precursorText(b)}`,
+      ],
+      name: ({ a, b }) => `match_${a.label}_${shorten(b.label)}`,
+    });
+  }
+
+  async request(heading, fetch, view) {
     const sequence = ++this.sequence;
     this.current = null;
     this.save.disabled = true;
     this.plot.replaceChildren();
     $('#pair-rows').replaceChildren();
+    $('#pair-title').textContent = heading;
     this.summary.textContent = 'Comparing spectra\u2026';
     if (!this.dialog.open) this.dialog.showModal();
     try {
-      const pair = await this.engine.pair(analysis, i, j);
+      const pair = await fetch();
       if (sequence !== this.sequence) return;
-      this.show(analysis, pair);
+      this.show(pair, view);
     } catch (error) {
       if (sequence !== this.sequence) return;
       this.dialog.close();
-      this.onError(error);
+      if (error.name !== 'AbortError') this.onError(error);
     }
   }
 
-  show(analysis, pair) {
+  show(pair, { level, metric, titles, name }) {
     const shifted = pair.matches.filter((m) => m.shifted).length;
-    const caption = `${metricLabel(analysis.metric)} ${pair.score.toFixed(4)}, ${formatCount(pair.matched)} matched peaks (${formatCount(pair.matches.length - shifted)} direct, ${formatCount(shifted)} shifted)`;
-    this.current = { pair, level: analysis.level, caption };
+    const caption = `${metricLabel(metric)} ${pair.score.toFixed(4)}, ${formatCount(pair.matched)} matched peaks (${formatCount(pair.matches.length - shifted)} direct, ${formatCount(shifted)} shifted)`;
+    this.current = { pair, level, titles: titles(pair), name: name(pair), caption };
     this.save.disabled = false;
     this.summary.textContent = caption;
-    this.plot.replaceChildren(mirrorSvg(pair, analysis.level, caption, theme(), false));
+    this.plot.replaceChildren(mirrorSvg(pair, level, this.current.titles, caption, theme(), false));
     const { a, b } = pair;
     const rows = [...pair.matches].sort((m, n) => a.mz[m.a] - a.mz[n.a]).map((m) =>
       h('tr', {},
@@ -169,16 +198,17 @@ export class MirrorDialog {
         h('td', {}, (a.mz[m.a] - b.mz[m.b]).toFixed(4)),
         h('td', {}, m.shifted ? 'shifted' : 'direct')));
     $('#pair-rows').replaceChildren(...rows);
+    usage.feature('mirror');
   }
 
   async saveSvg() {
     if (!this.current) return;
-    const { pair, level, caption } = this.current;
-    const markup = new XMLSerializer().serializeToString(mirrorSvg(pair, level, caption, PRINT));
-    // Labels come from the file; keep the name to safe characters.
-    const name = `mirror_${pair.a.label}_${pair.b.label}`.replace(/[^\w.-]+/g, '_');
+    const { pair, level, titles, name, caption } = this.current;
+    const markup = new XMLSerializer().serializeToString(mirrorSvg(pair, level, titles, caption, PRINT));
+    usage.feature('export-figure');
+    // Labels come from the files; keep the name to safe characters.
     try {
-      await saveBlob(`${name}.svg`, new Blob([markup], { type: 'image/svg+xml' }));
+      await saveBlob(`${name.replace(/[^\w.-]+/g, '_')}.svg`, new Blob([markup], { type: 'image/svg+xml' }));
     } catch (error) {
       this.onError(error);
     }

@@ -17,12 +17,17 @@ const MATRIX_KINDS = { 'matrix-csv': 'csv', 'matrix-tsv': 'tsv', 'matrix-json': 
  */
 const EDGE_FLOOR = 0.5;
 const EDGE_TOP_K = 50;
+/** Library hits per chunk of a CSV export. */
+const EXPORT_HITS = 2000;
 
 let session = null;
 /** `params.network` of the loaded dataset. */
 let networkDefaults = null;
 /** `{input, blank}` file names of the loaded dataset. */
 let inputNames = null;
+/** The prepared spectral library, and the hits of the last search against one. */
+let library = null;
+let hits = null;
 const analyses = new Map();
 const operations = new Map();
 const pool = new Pool(() => self.postMessage({ type: 'recycle' }));
@@ -307,6 +312,9 @@ async function exportMatrix(op, { view, n, metric, level }, format) {
   await op.emit(view.matrixEnd(format));
 }
 
+/** A count as the wasm calls accept it. */
+const toCount = (value) => Math.min(Math.max(Math.round(value) || 0, 0), 0xffffffff);
+
 /** The thresholds asked for, or else the loaded run's, as numbers the wasm calls accept. */
 function completeThresholds(thresholds) {
   const { minScore, minMatched, topK, maxComponent } = thresholds ?? {
@@ -315,12 +323,11 @@ function completeThresholds(thresholds) {
     topK: networkDefaults.top_k,
     maxComponent: networkDefaults.max_component,
   };
-  const count = (value) => Math.min(Math.max(Math.round(value) || 0, 0), 0xffffffff);
   return {
     minScore: Number(minScore) || 0,
-    minMatched: count(minMatched),
-    topK: count(topK),
-    maxComponent: count(maxComponent),
+    minMatched: toCount(minMatched),
+    topK: toCount(topK),
+    maxComponent: toCount(maxComponent),
   };
 }
 
@@ -379,11 +386,66 @@ function levelInfo(run, level, n) {
     rt: run.rt(level),
     precursorMz: run.precursorMz(level),
     charge: run.charge(level),
+    polarity: run.polarity(level),
     tic: run.tic(level),
     bpi: run.bpi(level),
     peaks: run.peaks(level),
     summary: { peaksIn, peaksKept, sparseSpectra, centroidedProfile, blankRemoved, backgroundRemoved },
   };
+}
+
+// ---- Library and results -------------------------------------------------
+
+/** A u32 the wasm calls take unchanged. */
+const isIndex = (value) => Number.isInteger(value) && value >= 0 && value <= 0xffffffff;
+
+function requireLibrary() {
+  if (!library) throw new Error('No spectral library is loaded.');
+  return library;
+}
+
+/** One object per hit, from the parallel columns of the wasm hits. */
+function hitList(run, found) {
+  const queryIndex = found.queryIndex();
+  const libraryIndex = found.libraryIndex();
+  const score = found.score();
+  const matched = found.matched();
+  const libraryPrecursorMz = found.libraryPrecursorMz();
+  const names = found.names();
+  const adducts = found.adducts();
+  const formulas = found.formulas();
+  const smiles = found.smiles();
+  const inchikeys = found.inchikeys();
+  const precursorMz = run.scanPrecursorMz();
+  return Array.from(queryIndex, (query, k) => ({
+    queryIndex: query,
+    libraryIndex: libraryIndex[k],
+    name: names[k],
+    score: score[k],
+    matched: matched[k],
+    precursorMz: precursorMz[query],
+    libraryPrecursorMz: libraryPrecursorMz[k],
+    adduct: adducts[k],
+    formula: formulas[k],
+    smiles: smiles[k],
+    inchikey: inchikeys[k],
+  }));
+}
+
+/** The result of `pair` and `libraryMatch`; frees the wasm `result`. */
+function pairValue(result, a, b) {
+  const peaksA = result.a();
+  const peaksB = result.b();
+  const shifted = result.shifted();
+  const value = {
+    score: result.score(),
+    matched: result.matched(),
+    a,
+    b,
+    matches: Array.from(peaksA, (peak, k) => ({ a: peak, b: peaksB[k], shifted: shifted[k] === 1 })),
+  };
+  result.free();
+  return value;
 }
 
 const METHODS = {
@@ -413,7 +475,8 @@ const METHODS = {
         if (ArrayBuffer.isView(field)) transfer.push(field.buffer);
       }
     }
-    return { value: { levels, warnings: session.warnings() }, transfer };
+    const run = JSON.parse(session.runJson());
+    return { value: { levels, warnings: session.warnings(), run }, transfer };
   },
 
   async analyze(op, { analysisId, level, metric, order, maxSize }) {
@@ -503,19 +566,7 @@ const METHODS = {
       mz: view.mz(k),
       intensity: view.intensity(k),
     });
-    const result = view.pair(i, j);
-    const a = result.a();
-    const b = result.b();
-    const shifted = result.shifted();
-    const value = {
-      score: result.score(),
-      matched: result.matched(),
-      a: peakList(i),
-      b: peakList(j),
-      matches: Array.from(a, (peak, k) => ({ a: peak, b: b[k], shifted: shifted[k] === 1 })),
-    };
-    result.free();
-    return { value };
+    return { value: pairValue(view.pair(i, j), peakList(i), peakList(j)) };
   },
 
   async network(op, { analysisId, thresholds }) {
@@ -551,6 +602,171 @@ const METHODS = {
     } finally {
       entry.users--;
     }
+    return {};
+  },
+
+  scans() {
+    const run = dataset();
+    const value = {
+      level: run.scanLevel(),
+      rt: run.scanRt(),
+      precursorMz: run.scanPrecursorMz(),
+      charge: run.scanCharge(),
+      polarity: run.scanPolarity(),
+      scan: run.scanNumber(),
+      tic: run.scanTic(),
+      bpi: run.scanBpi(),
+      bpmz: run.scanBpmz(),
+      peaks: run.scanPeaks(),
+      parent: run.scanParent(),
+    };
+    return { value, transfer: Object.values(value).map((column) => column.buffer) };
+  },
+
+  rawSpectrum(op, { index }) {
+    const run = dataset();
+    if (!isIndex(index)) throw new Error('The spectrum index is not valid.');
+    const value = { mz: run.rawMz(index), intensity: run.rawIntensity(index), profile: run.rawProfile(index) };
+    return { value, transfer: [value.mz.buffer, value.intensity.buffer] };
+  },
+
+  xic(op, { mz, da, ppm, polarity }) {
+    if (![-1, 0, 1].includes(polarity)) throw new Error('The polarity must be -1, 0 or 1.');
+    const chromatogram = dataset().xic(Number(mz), Number(da), Number(ppm), polarity);
+    const value = { index: chromatogram.index(), rt: chromatogram.rt(), intensity: chromatogram.intensity() };
+    chromatogram.free();
+    return { value, transfer: [value.index.buffer, value.rt.buffer, value.intensity.buffer] };
+  },
+
+  /** Without a dataset the library is only checked, not kept. */
+  async loadLibrary(op, { file }) {
+    const parser = new wasm.LibraryParser(file.name, session?.paramsJson());
+    let parsed;
+    let consumed = false;
+    try {
+      for (let offset = 0; offset < file.size; offset += CHUNK_BYTES) {
+        let chunk;
+        try {
+          chunk = new Uint8Array(await file.slice(offset, offset + CHUNK_BYTES).arrayBuffer());
+        } catch {
+          throw new Error(`could not read ${file.name}; it may have been moved or changed since it was selected`);
+        }
+        // Reading yields to the event loop, so a cancellation has arrived by now.
+        op.check();
+        parser.feed(chunk);
+        op.progress('read', offset + chunk.length, file.size);
+      }
+      // `finish` takes the parser over, even when it fails.
+      consumed = true;
+      parsed = parser.finish();
+    } finally {
+      if (!consumed) release(parser);
+    }
+    // A cancel sent during `finish` must still leave the previous library in place.
+    await new Promise((resolve) => setTimeout(resolve));
+    try {
+      op.check();
+    } catch (error) {
+      release(parsed);
+      throw error;
+    }
+    const value = { name: file.name, entries: parsed.entries(), skipped: parsed.skipped() };
+    // Hits of the previous library no longer match its indices.
+    if (library) release(library);
+    if (hits) release(hits);
+    library = hits = null;
+    if (session) library = parsed;
+    else release(parsed);
+    return { value };
+  },
+
+  async searchLibrary(op, { options }) {
+    const run = dataset();
+    const { metric, precursorDa, precursorPpm, minScore, minMatched, topK } = options ?? {};
+    const settings = {
+      metric: String(metric),
+      precursorDa: Number(precursorDa) || 0,
+      precursorPpm: Number(precursorPpm) || 0,
+      minScore: Number(minScore) || 0,
+      minMatched: toCount(minMatched),
+      topK: toCount(topK),
+    };
+    const search = new wasm.Search(
+      run, requireLibrary(), settings.metric, settings.precursorDa, settings.precursorPpm,
+      settings.minScore, settings.minMatched, settings.topK,
+    );
+    let queries;
+    try {
+      const level = search.levelJson();
+      const pairs = Array.from({ length: search.jobs() }, (_, i) => search.pairs(i));
+      // A total of 0 would read as unknown.
+      const total = pairs.reduce((sum, n) => sum + n, 0) || 1;
+      let done = 0;
+      op.progress('search', 0, total);
+      await forEachJob(
+        op,
+        pairs.length,
+        (i) =>
+          pool.run(op, () => {
+            const spectra = search.queryBytes(i);
+            const entries = search.libraryBytes(i);
+            const message = { kind: 'search', queries: spectra, entries, level, ...settings };
+            return { message, transfer: [spectra.buffer, entries.buffer] };
+          }),
+        (i, result) => {
+          search.add(i, result);
+          done += pairs[i];
+          op.progress('search', done, total);
+        },
+      );
+      op.progress('search', total, total);
+      queries = search.queries();
+    } catch (error) {
+      release(search);
+      throw error;
+    }
+    const found = search.finish();
+    if (hits) release(hits);
+    hits = found;
+    return { value: { hits: hitList(run, found), queries } };
+  },
+
+  libraryMatch(op, { queryIndex, libraryIndex, metric }) {
+    const run = dataset();
+    const entries = requireLibrary();
+    if (!isIndex(queryIndex) || !isIndex(libraryIndex)) throw new Error('The requested match is not valid.');
+    const result = run.libraryMatch(entries, queryIndex, libraryIndex, String(metric));
+    const a = {
+      label: run.queryLabel(queryIndex),
+      rt: run.queryRt(queryIndex),
+      precursorMz: run.queryPrecursorMz(queryIndex),
+      mz: run.queryMz(queryIndex),
+      intensity: run.queryIntensity(queryIndex),
+    };
+    const b = {
+      label: entries.name(libraryIndex),
+      rt: 0,
+      precursorMz: entries.precursorMz(libraryIndex),
+      mz: entries.mz(libraryIndex),
+      intensity: entries.intensity(libraryIndex),
+    };
+    return { value: pairValue(result, a, b) };
+  },
+
+  async libraryExport(op) {
+    const run = dataset();
+    const found = hits;
+    if (!found) throw new Error('Run a library search first.');
+    const total = found.count();
+    let start = 0;
+    do {
+      // A search or library load that finished meanwhile has freed these.
+      if (hits !== found) throw new Error('The search results changed. Export them again.');
+      const end = Math.min(start + EXPORT_HITS, total);
+      await op.emit(found.csv(run, start, end));
+      op.progress('export', end, total);
+      start = end;
+    } while (start < total);
     return {};
   },
 };

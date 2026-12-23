@@ -5,7 +5,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
-  <meta name="description" content="All-vs-all spectral similarity for LC-MS mzML files, computed entirely in your browser. Nothing is uploaded.">
+  <meta name="description" content="All-vs-all spectral similarity, raw-data browsing and library search for LC-MS mzML files, computed entirely in your browser. Your files are never uploaded.">
   <title>PASS: Pairwise Analyzer for Spectral Similarity</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="css/app.css">
@@ -36,7 +36,7 @@
 
     <section class="card" aria-labelledby="start-title">
       <h2 id="start-title">Open an LC-MS run</h2>
-      <p class="lede">Compare every spectrum with every other: heatmap, mirror plots, molecular network and text exports.</p>
+      <p class="lede">Browse spectra and ion chromatograms, search a spectral library, and compare every spectrum with every other: heatmap, mirror plots, molecular network and text exports.</p>
       <label id="drop-zone" class="drop-zone">
         <input type="file" id="file" class="sr-only" accept=".mzml,.mzML,.gz">
         <span class="drop-title">Drop an .mzML or .mzML.gz file here</span>
@@ -55,7 +55,13 @@
           <button type="button" id="example" disabled>Try an example</button>
         </div>
       </div>
-      <p class="privacy"><strong>Your data stays on this computer.</strong> Files are read and analysed inside your browser; nothing is uploaded.</p>
+      <p id="file-note" class="notice warn" role="status" hidden></p>
+      <details>
+        <summary>Have a vendor (.raw, .d, .wiff, .lcd) or mzXML file?</summary>
+        <p>Convert it to mzML with <a href="https://proteowizard.sourceforge.io/" rel="noopener noreferrer" target="_blank">ProteoWizard msconvert</a>, using the vendor's peak picking:</p>
+        <pre class="cite">msconvert input.raw --mzML --filter "peakPicking vendor msLevel=1-"</pre>
+      </details>
+      <p class="privacy"><strong>Your files stay on this computer.</strong> They are read and analysed inside your browser; files and their names are never uploaded.</p>
     </section>
 
     <section class="card" aria-labelledby="settings-title">
@@ -79,6 +85,7 @@
     <section id="summary" class="card" aria-labelledby="summary-title" hidden>
       <h2 id="summary-title" tabindex="-1">Loaded run</h2>
       <p id="summary-file" class="lede"></p>
+      <p id="profile-note" class="notice warn" hidden>This run contains profile data. PASS centroids it before comparing spectra (unless turned off in Advanced settings); the explorer shows the profile as recorded. Vendor peak picking in msconvert gives better centroids.</p>
       <div id="summary-levels" class="level-cards"></div>
       <details id="warnings" class="notice warn" hidden>
         <summary id="warnings-title"></summary>
@@ -136,12 +143,11 @@
         </div>
       </div>
 
-      <div class="tabs" role="tablist" aria-label="Result views">
+      <div id="result-tabs" class="tabs" role="tablist" aria-label="Result views">
         <button type="button" role="tab" id="tab-heatmap" aria-controls="panel-heatmap" aria-selected="true">Heatmap</button>
         <button type="button" role="tab" id="tab-network" aria-controls="panel-network" aria-selected="false" tabindex="-1">Network</button>
         <button type="button" role="tab" id="tab-histogram" aria-controls="panel-histogram" aria-selected="false" tabindex="-1">Score histogram</button>
       </div>
-
       <div id="panel-heatmap" role="tabpanel" aria-labelledby="tab-heatmap">
         <div class="toolbar">
           <div class="field inline">
@@ -246,7 +252,214 @@
         </details>
       </div>
     </section>
+
+    <section id="explore" class="card" aria-labelledby="explore-title" hidden>
+      <h2 id="explore-title">Explore</h2>
+      <p class="help">Peaks as recorded in the file, before any preprocessing.</p>
+      <div id="explore-tabs" class="tabs" role="tablist" aria-label="Explore views">
+        <button type="button" role="tab" id="tab-viewer" aria-controls="panel-viewer" aria-selected="true">Chromatogram &amp; spectra</button>
+        <button type="button" role="tab" id="tab-scans" aria-controls="panel-scans" aria-selected="false" tabindex="-1">Scans</button>
+        <button type="button" role="tab" id="tab-xic" aria-controls="panel-xic" aria-selected="false" tabindex="-1">Ion chromatograms (XIC)</button>
+        <button type="button" role="tab" id="tab-library" aria-controls="panel-library" aria-selected="false" tabindex="-1">Library search</button>
+      </div>
+
+      <div id="panel-viewer" role="tabpanel" aria-labelledby="tab-viewer">
+        <div class="toolbar">
+          <div class="field inline">
+            <label for="chrom-trace">Chromatogram</label>
+            <select id="chrom-trace">
+              <option value="tic">Total ion current (TIC)</option>
+              <option value="bpc">Base peak (BPC)</option>
+            </select>
+          </div>
+          <div class="field inline" id="chrom-polarity-field" hidden>
+            <label for="chrom-polarity">Polarity</label>
+            <select id="chrom-polarity">
+              <option value="1">Positive</option>
+              <option value="-1">Negative</option>
+              <option value="0">All</option>
+            </select>
+          </div>
+          <div class="button-group" role="group" aria-label="Chromatogram zoom">
+            <button type="button" id="chrom-zoom-in" aria-label="Zoom in">+</button>
+            <button type="button" id="chrom-zoom-out" aria-label="Zoom out">&minus;</button>
+            <button type="button" id="chrom-zoom-reset">Reset view</button>
+          </div>
+          <div class="button-group" role="group" aria-label="Save chromatogram">
+            <button type="button" id="chrom-csv">CSV</button>
+            <button type="button" id="chrom-svg">SVG</button>
+          </div>
+        </div>
+        <p id="chrom-empty" class="help" hidden>This run has no MS1 spectra to draw a chromatogram from. Open spectra from the Scans tab.</p>
+        <canvas id="chrom-canvas" class="plot" tabindex="0" role="application" aria-label="Chromatogram of the MS1 spectra" aria-describedby="chrom-help"></canvas>
+        <p id="chrom-readout" class="readout">Click the trace to open that MS1 spectrum.</p>
+        <p id="chrom-help" class="help">Scroll or pinch to zoom, drag to pan, Shift-drag to zoom to a range. Keyboard: left and right arrows move between scans (Shift moves faster), + and &minus; zoom, 0 resets, Enter opens the spectrum.</p>
+        <p id="chrom-live" class="sr-only" aria-live="polite"></p>
+
+        <div class="viewer-layout">
+          <nav aria-label="MS1 scan and its MS2 spectra">
+            <ul id="scan-list" class="scan-list"></ul>
+          </nav>
+          <div class="viewer-stage">
+            <h3 id="spectrum-title" aria-live="polite"></h3>
+            <div class="toolbar">
+              <div class="button-group" role="group" aria-label="Spectrum zoom">
+                <button type="button" id="spec-zoom-in" aria-label="Zoom in">+</button>
+                <button type="button" id="spec-zoom-out" aria-label="Zoom out">&minus;</button>
+                <button type="button" id="spec-zoom-reset">Reset view</button>
+              </div>
+              <div class="button-group" role="group" aria-label="Save spectrum">
+                <button type="button" id="spec-csv">CSV</button>
+                <button type="button" id="spec-svg">SVG</button>
+              </div>
+            </div>
+            <canvas id="spec-canvas" class="plot" tabindex="0" role="application" aria-label="Spectrum" aria-describedby="spec-help"></canvas>
+            <p id="spec-readout" class="readout">Point at a peak to read its m/z and intensity.</p>
+            <p id="spec-help" class="help">Zoom and pan as in the chromatogram. Keyboard: left and right arrows move between peaks, + and &minus; zoom, 0 resets.</p>
+            <p id="spec-live" class="sr-only" aria-live="polite"></p>
+          </div>
+        </div>
+      </div>
+
+      <div id="panel-scans" role="tabpanel" aria-labelledby="tab-scans" hidden>
+        <form id="find-form" class="toolbar" novalidate>
+          <div class="field">
+            <label for="find-by">Find by</label>
+            <select id="find-by">
+              <option value="scan">Scan number</option>
+              <option value="rt">Retention time (min)</option>
+              <option value="precursor">Precursor m/z</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="find-value">Value or range</label>
+            <input type="text" id="find-value" inputmode="decimal" autocomplete="off" placeholder="all">
+          </div>
+          <div class="field" id="find-tol-field" hidden>
+            <label for="find-tol">&plusmn; tolerance</label>
+            <input type="number" id="find-tol" min="0" step="any" value="0.1">
+          </div>
+          <div class="field">
+            <label for="find-level">MS level</label>
+            <select id="find-level">
+              <option value="0">All</option>
+              <option value="1">MS1</option>
+              <option value="2">MS2</option>
+            </select>
+          </div>
+          <button type="button" id="scans-csv">Save list as CSV</button>
+        </form>
+        <p id="scan-count" class="help" aria-live="polite"></p>
+        <div id="scan-table"></div>
+        <p class="help">Click a row to open its spectrum. Keyboard: Tab to the table, move with the arrow, Page and Home/End keys, open with Enter.</p>
+      </div>
+
+      <div id="panel-xic" role="tabpanel" aria-labelledby="tab-xic" hidden>
+        <form id="xic-form" class="toolbar" novalidate>
+          <div class="field grow">
+            <label for="xic-mz">m/z values (up to 8)</label>
+            <textarea id="xic-mz" rows="2" spellcheck="false" placeholder="195.0877, 303.0499"></textarea>
+          </div>
+          <div class="field">
+            <label for="xic-tol">Tolerance (&plusmn;)</label>
+            <div class="field inline">
+              <input type="number" id="xic-tol" min="0" step="any" value="10">
+              <select id="xic-unit" aria-label="Tolerance unit">
+                <option value="ppm">ppm</option>
+                <option value="da">Da</option>
+              </select>
+            </div>
+          </div>
+          <div class="field" id="xic-polarity-field" hidden>
+            <label for="xic-polarity">Polarity</label>
+            <select id="xic-polarity">
+              <option value="1">Positive</option>
+              <option value="-1">Negative</option>
+              <option value="0">All</option>
+            </select>
+          </div>
+          <button type="submit" class="primary">Extract</button>
+        </form>
+        <details>
+          <summary>Adduct calculator</summary>
+          <div class="field inline">
+            <label for="adduct-mass">Neutral monoisotopic mass (Da)</label>
+            <input type="number" id="adduct-mass" min="0" step="any">
+          </div>
+          <div class="table-scroll">
+            <table>
+              <thead><tr><th scope="col">Ion</th><th scope="col">Mode</th><th scope="col">m/z</th><th scope="col"><span class="sr-only">Action</span></th></tr></thead>
+              <tbody id="adduct-rows"></tbody>
+            </table>
+          </div>
+        </details>
+        <p id="xic-status" class="help" role="status"></p>
+        <div class="toolbar">
+          <div class="button-group" role="group" aria-label="Ion chromatogram zoom">
+            <button type="button" id="xic-zoom-in" aria-label="Zoom in">+</button>
+            <button type="button" id="xic-zoom-out" aria-label="Zoom out">&minus;</button>
+            <button type="button" id="xic-zoom-reset">Reset view</button>
+          </div>
+          <div class="button-group" role="group" aria-label="Save ion chromatograms">
+            <button type="button" id="xic-csv">CSV</button>
+            <button type="button" id="xic-svg">SVG</button>
+          </div>
+        </div>
+        <canvas id="xic-canvas" class="plot" tabindex="0" role="application" aria-label="Extracted-ion chromatograms" aria-describedby="xic-help"></canvas>
+        <div id="xic-legend" class="legend"></div>
+        <p id="xic-readout" class="readout">Point at a trace to read intensities.</p>
+        <p id="xic-help" class="help">Summed MS1 intensity within the tolerance of each m/z. Click to open the MS1 spectrum. Keyboard: as in the chromatogram.</p>
+        <p id="xic-live" class="sr-only" aria-live="polite"></p>
+      </div>
+
+      <div id="panel-library" role="tabpanel" aria-labelledby="tab-library" hidden>
+        <p class="help">Compare the run's MS2 spectra with a spectral library from your computer. The library is read in your browser and is never uploaded. Hits are <strong>candidates</strong> ranked by spectral similarity, not identifications. The current MS2 preprocessing settings are applied to the library and the run alike.</p>
+        <div class="field">
+          <label for="library-file">Spectral library (.msp or .mgf)</label>
+          <input type="file" id="library-file" accept=".msp,.mgf">
+        </div>
+        <p id="library-status" class="help" role="status">No library loaded.</p>
+        <form id="library-form" class="toolbar" novalidate>
+          <div class="field">
+            <label for="library-metric">Metric</label>
+            <select id="library-metric">
+              <option value="cosine">Cosine</option>
+              <option value="entropy">Spectral entropy</option>
+              <option value="modified-cosine">Modified cosine (analog search)</option>
+              <option value="modified-entropy">Modified entropy (analog search)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="library-da">Precursor tolerance (Da)</label>
+            <input type="number" id="library-da" min="0" step="any" value="0.01">
+          </div>
+          <div class="field">
+            <label for="library-ppm">Precursor tolerance (ppm)</label>
+            <input type="number" id="library-ppm" min="0" step="any" value="10">
+          </div>
+          <div class="field">
+            <label for="library-score">Minimum score</label>
+            <input type="number" id="library-score" min="0" max="1" step="0.05" value="0.7">
+          </div>
+          <div class="field">
+            <label for="library-matched">Minimum matched peaks</label>
+            <input type="number" id="library-matched" min="0" step="1" value="6">
+          </div>
+          <div class="field">
+            <label for="library-topk">Candidates per spectrum</label>
+            <input type="number" id="library-topk" min="1" max="50" step="1" value="5">
+          </div>
+          <button type="submit" id="library-search" class="primary" disabled>Search library</button>
+          <button type="button" id="library-csv" disabled>Save candidates as CSV</button>
+        </form>
+        <p id="library-count" class="help" aria-live="polite"></p>
+        <div id="library-hits"></div>
+        <p class="help">Analog (modified) searches ignore the precursor tolerance. Click a candidate, or move to it with the arrow keys and press Enter, for its mirror plot.</p>
+      </div>
+    </section>
   </main>
+
+  <footer id="usage" class="site-footer"></footer>
 
   <div id="progress" class="progress-panel" hidden>
     <p id="progress-label" role="status"></p>
@@ -292,7 +505,14 @@
     </div>
 
     <h3>Privacy</h3>
-    <p>Your files are opened and analysed entirely inside this browser tab, using WebAssembly. Nothing from your files is uploaded, and results are saved only when you choose to export them. The site sets no cookies, has no analytics and loads nothing from third parties; its Content Security Policy blocks requests to other origins. The server that hosts these static pages may log ordinary page requests, as any web server does.</p>
+    <p>Your files are opened and analysed entirely inside this browser tab, using WebAssembly. Files, file names, spectra, library entries and results are never uploaded, and results are saved only when you choose to export them. The site sets no cookies and loads nothing from third parties. The server that hosts these static pages may log ordinary page requests, as any web server does.</p>
+    <p>The owner of this site may offer usage statistics. They are off unless you accept them, and Global Privacy Control keeps them off. Where they are not offered, nothing is sent. If you opt in, only these fixed categories are sent to the site owner's collector:</p>
+    <ul>
+      <li>For each file you load: the outcome (ok, bad file, truncated, out of memory or other); a file-size range; ranges for the numbers of MS1 and of MS2 spectra; whether it is gzipped and whether it holds profile data (yes, no or unknown); polarity (positive, negative, mixed or unknown); and an instrument family (a Thermo, SCIEX, Bruker, Waters, Shimadzu or Agilent family, other or unknown).</li>
+      <li>Once per visit, the name of each feature used: compare, heatmap zoom, mirror plot, network, histogram, cluster order, matrix export, network export, figure export, explorer, ion chromatogram, library load and library search.</li>
+      <li>A protocol version number.</li>
+    </ul>
+    <p>No file or compound names, file content, m/z values, error messages or identifiers are sent, and loading the built-in example is not reported (features you use on it are counted). The collector keeps only daily totals and stores no IP address or browser details; as with any web server, its hosting provider sees the IP address of a request in order to answer it. Your choice is remembered in this browser's local storage and can be changed with the &ldquo;Usage statistics&rdquo; button at the bottom of the page.</p>
 
     <h3>Preprocessing</h3>
     <p>MS1 and MS2 spectra are handled separately, each with its own settings. Empty spectra and other MS levels are skipped. Each spectrum is cleaned in this order:</p>
@@ -320,6 +540,12 @@
       <dt>Modified variants (MS2 only)</dt>
       <dd>Peaks may also match after shifting by the difference between the two precursor m/z values, which finds analogues that differ by a modification. No shift is applied if a precursor is unknown or the difference is within tolerance. Modified cosine, weighted cosine and Bray&ndash;Curtis assign matches greedily by contribution across direct and shifted candidates (as in matchms ModifiedCosine). Modified entropy assigns direct matches first and shifted matches second. Charge-scaled shifts are not applied.</dd>
     </dl>
+
+    <h3>Polarity</h3>
+    <p>Spectra of opposite polarity, when both polarities are known, score 0 in every all-vs-all metric.</p>
+
+    <h3>Explorer and library search</h3>
+    <p>The chromatogram, spectrum viewer, scan table and ion chromatograms show unprocessed peaks. An extracted-ion chromatogram sums the MS1 intensity within the larger of the Da and ppm tolerances of each m/z. Library search compares MS2 spectra with MSP or MGF entries after the same MS2 preprocessing. Cosine and entropy consider only entries of compatible ion mode within the precursor tolerance; the modified metrics search for analogues without a precursor filter. A high score marks a candidate, not a confirmed identification.</p>
 
     <h3>Views</h3>
     <p>When a run has more spectra than the overview has pixels, each overview cell shows the highest score among the pairs it covers; zooming in rescores the exact pairs. Traces above and beside the heatmap show TIC or BPI of the same spectra. Network candidates are the best K partners of each spectrum among the pairs that reach the minimum score and matched peaks, and an edge is kept only if each end is among the other's K. Edges are then added strongest first; an edge that would make a cluster exceed the size limit is skipped. Hierarchical clustering uses average linkage on 1 minus similarity.</p>

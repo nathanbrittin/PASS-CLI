@@ -1,11 +1,17 @@
 //! WebAssembly bindings over `pass-core`, used only by `web/js/workers`.
 //!
 //! The core worker owns a [`Session`] (the loaded run) and one [`View`] plus
-//! [`Reduced`] per analysis. Score workers are stateless: they call
-//! [`score_block`] and [`score_tile`] on packed spectrum blocks.
+//! [`Reduced`] per analysis; [`explore`] reads the unprocessed spectra and
+//! [`search`] a spectral library. Score workers are stateless: they call
+//! [`score_block`], [`score_tile`] and [`search::search_block`] on packed
+//! spectrum blocks.
+
+mod explore;
+mod search;
 
 use pass_core::graph::{self, Edge};
 use pass_core::preprocess::{self, LevelSummary};
+use pass_core::raw::RawStore;
 use pass_core::similarity::{weigh, Scorer, Scratch, Weighted};
 use pass_core::tile::{self, ReduceOptions};
 use pass_core::{color, export, LevelParams, Metric, NetworkParams, Params, SpectrumMeta, SpectrumSet};
@@ -128,6 +134,10 @@ pub struct Session {
     params: Params,
     levels: [Level; 2],
     warnings: Vec<String>,
+    /// Every spectrum of the run, unprocessed.
+    raw: RawStore,
+    /// Index in `raw` of each spectrum of the MS2 level.
+    ms2_ids: Vec<u32>,
 }
 
 impl Session {
@@ -146,7 +156,8 @@ impl Session {
     ) -> Result<Session, JsError> {
         let params: Params =
             serde_json::from_str(params_json).map_err(|e| error(format!("invalid parameters: {e}")))?;
-        let data = preprocess::load(ChunkReader::new(read), blank.map(ChunkReader::new), &params).map_err(error)?;
+        let (data, raw) =
+            preprocess::load_with_raw(ChunkReader::new(read), blank.map(ChunkReader::new), &params).map_err(error)?;
         Ok(Session {
             params,
             levels: [
@@ -154,6 +165,8 @@ impl Session {
                 Level::new(data.ms2, data.ms2_summary),
             ],
             warnings: data.warnings,
+            ms2_ids: raw.indices_with_peaks(2),
+            raw,
         })
     }
 
@@ -194,6 +207,11 @@ impl Session {
 
     pub fn bpi(&self, level: u8) -> Vec<f32> {
         self.at(level).column(|m| m.bpi)
+    }
+
+    /// 1 positive, -1 negative, 0 unknown.
+    pub fn polarity(&self, level: u8) -> Vec<i8> {
+        self.at(level).column(|m| m.polarity)
     }
 
     /// Peaks kept per spectrum.
@@ -385,14 +403,7 @@ impl View {
             metric: self.metric,
             tolerance: self.level.tolerance,
         };
-        let (score, matches) = scorer.matches(&weighted, 0, &weighted, 1, &mut Scratch::default());
-        Ok(Pair {
-            score: score.value,
-            matched: score.matched,
-            a: matches.iter().map(|m| m.a).collect(),
-            b: matches.iter().map(|m| m.b).collect(),
-            shifted: matches.iter().map(|m| u8::from(m.shifted)).collect(),
-        })
+        Ok(matched_pair(&scorer, &weighted))
     }
 
     pub fn label(&self, i: u32) -> Result<String, JsError> {
@@ -499,6 +510,18 @@ impl Pair {
 
     pub fn shifted(&self) -> Vec<u8> {
         self.shifted.clone()
+    }
+}
+
+/// Score and matched peaks of spectrum 0 of `weighted` against spectrum 1.
+fn matched_pair(scorer: &Scorer, weighted: &Weighted) -> Pair {
+    let (score, matches) = scorer.matches(weighted, 0, weighted, 1, &mut Scratch::default());
+    Pair {
+        score: score.value,
+        matched: score.matched,
+        a: matches.iter().map(|m| m.a).collect(),
+        b: matches.iter().map(|m| m.b).collect(),
+        shifted: matches.iter().map(|m| u8::from(m.shifted)).collect(),
     }
 }
 

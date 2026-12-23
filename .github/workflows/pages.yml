@@ -28,6 +28,33 @@ jobs:
           targets: wasm32-unknown-unknown
       - run: cargo install wasm-bindgen-cli --version 0.2.130 --locked
       - run: bash web/build.sh
+      # Usage statistics are off unless the repository variable COLLECTOR_URL is set.
+      # Then the address goes into config.js and its origin into the page's CSP.
+      - name: Enable usage statistics
+        if: vars.COLLECTOR_URL != ''
+        env:
+          COLLECTOR_URL: ${{ vars.COLLECTOR_URL }}
+        run: |
+          node --input-type=module <<'EOF'
+          import { readFileSync, writeFileSync } from 'node:fs';
+
+          const url = new URL(process.env.COLLECTOR_URL);
+          if (url.protocol !== 'https:') throw new Error('COLLECTOR_URL must be an https address');
+
+          function substitute(path, from, to) {
+            const text = readFileSync(path, 'utf8');
+            if (text.split(from).length !== 2) throw new Error(`${path}: expected exactly one "${from}"`);
+            writeFileSync(path, text.replace(from, () => to));
+          }
+
+          // A second connect-src directive would be ignored by the browser.
+          if (readFileSync('web/index.html', 'utf8').includes('connect-src')) {
+            throw new Error('web/index.html already has a connect-src directive');
+          }
+          substitute('web/js/config.js', "export const COLLECTOR_URL = '';",
+            `export const COLLECTOR_URL = ${JSON.stringify(url.href)};`);
+          substitute('web/index.html', "default-src 'self';", `default-src 'self'; connect-src 'self' ${url.origin};`);
+          EOF
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

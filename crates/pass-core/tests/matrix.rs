@@ -389,6 +389,7 @@ fn tiny() -> SpectrumSet {
             tic: 30.0,
             bpi: 20.0,
             raw_peaks: 4,
+            polarity: 0,
         };
         set.push(meta, &[100.0, 150.0], &[10.0, 20.0]);
     }

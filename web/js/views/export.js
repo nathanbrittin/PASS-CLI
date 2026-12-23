@@ -1,6 +1,7 @@
 // Export menu: streamed text exports and PNG figures.
+import { usage } from '../telemetry.js';
 import {
-  $, canSaveToDisk, canvasBlob, confirmAction, formatBytes, formatCount, metricLabel, openSink, saveBlob,
+  $, canSaveToDisk, canvasBlob, confirmAction, fileStem, formatBytes, formatCount, metricLabel, openSink, saveBlob,
 } from './util.js';
 
 const KINDS = {
@@ -40,7 +41,7 @@ export function setupExports(context) {
     summary.focus();
     const current = context.current();
     if (!current) return;
-    const stem = `${current.fileName.replace(/\.mzml(\.gz)?$/i, '')}_ms${current.analysis.level}_${current.analysis.metric}`;
+    const stem = `${fileStem(current.fileName)}_ms${current.analysis.level}_${current.analysis.metric}`;
     try {
       if (button.dataset.export) await exportText(context, current.analysis, button.dataset.export, stem);
       else await exportFigure(context, current, button.dataset.figure, stem);
@@ -71,10 +72,13 @@ async function exportText(context, analysis, kind, stem) {
     await sink.close();
   });
   if (!done) await sink.abort().catch(() => {});
+  else if (kind.startsWith('matrix')) usage.feature('export-matrix');
+  else if (kind === 'edges-csv' || kind === 'graphml') usage.feature('export-network');
 }
 
 async function exportFigure({ heatmap, network }, { analysis, fileName }, figure, stem) {
   const title = `${fileName}: MS${analysis.level} ${metricLabel(analysis.metric)}`;
+  usage.feature('export-figure');
   if (figure === 'network') {
     await network.savePng(`${stem}_network.png`, title);
     return;

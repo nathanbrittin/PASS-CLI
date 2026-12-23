@@ -1,23 +1,35 @@
 // Page controller: file choice, settings, loading, analysis and result views.
 import { Engine, MAX_CLUSTER_SPECTRA, METRICS } from './engine.js';
 import { createExample } from './demo.js';
+import { usage } from './telemetry.js';
+import { Explorer } from './views/explorer.js';
 import { setupExports } from './views/export.js';
 import { HeatmapView } from './views/heatmap.js';
 import { HistogramView } from './views/histogram.js';
+import { LIBRARY_FILE, LibraryPanel } from './views/library.js';
 import { MirrorDialog } from './views/mirror.js';
 import { NetworkView } from './views/network.js';
 import { SettingsForm } from './views/settings.js';
-import { $, formatCount, h, metricLabel } from './views/util.js';
+import { $, formatCount, h, metricLabel, setupTabs } from './views/util.js';
 
-const VERSION = '2.0.0';
+const VERSION = '2.1.0';
 /** Longest side of the pooled overview image. */
 const OVERVIEW_SIDE = 2048;
-const STAGES = { read: 'Reading file', score: 'Scoring spectrum pairs', cluster: 'Clustering', export: 'Writing export' };
+const STAGES = {
+  read: 'Reading file', score: 'Scoring spectrum pairs', cluster: 'Clustering', search: 'Searching library', export: 'Writing export',
+};
+const RUN_FILE = /\.mzml(\.gz)?$/i;
+/** Formats people commonly try that msconvert turns into mzML. */
+const CONVERTIBLE = /\.(mzxml|mzdata|raw|d|wiff2?|lcd|qgd|baf|tdf|yep|cdf)$/i;
 
 const state = {
   engine: null,
   file: null,
   blank: null,
+  /** The built-in example, which usage statistics never count. */
+  example: null,
+  /** Files whose successful load has been counted, so that re-reading one is not. */
+  counted: new WeakSet(),
   /** {dataset, params, file, blank} of the last successful load. */
   loaded: null,
   analysis: null,
@@ -39,6 +51,9 @@ let heatmap;
 let network;
 let histogram;
 let mirror;
+let explorer;
+let library;
+let selectResultTab;
 let stage = '';
 
 function showError(error) {
@@ -82,6 +97,7 @@ function updateControls() {
   elements.blank.disabled = state.busy;
   for (const button of document.querySelectorAll('[data-export], [data-figure]')) button.disabled = working;
   for (const input of document.querySelectorAll('#network-form input')) input.disabled = state.busy;
+  library?.setBusy(working);
 }
 
 function setRescoring(active) {
@@ -115,12 +131,33 @@ async function runTask(label, task) {
   }
 }
 
-function setFile(file) {
-  clearError();
-  if (file && !/\.mzml(\.gz)?$/i.test(file.name)) {
-    showError(new Error(`"${file.name}" is not an .mzML or .mzML.gz file. Vendor and mzXML files can be converted with ProteoWizard msconvert.`));
-    file = null;
+/** What to tell someone who offers a file that cannot be opened as a run. */
+function unsupported(name) {
+  const convert = `msconvert "${name}" --mzML --filter "peakPicking vendor msLevel=1-"`;
+  if (LIBRARY_FILE.test(name)) {
+    return `"${name}" is a spectral library. Open an mzML run first, then load the library in the Library search tab.`;
   }
+  if (CONVERTIBLE.test(name)) {
+    return `PASS does not read "${name}". Convert it to mzML with ProteoWizard msconvert:\n${convert}`;
+  }
+  if (/\.(zip|7z|rar|tar|tgz)(\.gz)?$/i.test(name)) {
+    return `"${name}" is an archive. Unpack it and choose the .mzML or .mzML.gz file inside.`;
+  }
+  return `"${name}" is not an .mzML or .mzML.gz file. Vendor and mzXML files can be converted with ProteoWizard msconvert:\n${convert}`;
+}
+
+/** Take the first mzML file of those offered, and explain about the rest. */
+function setFiles(files) {
+  clearError();
+  const file = files.find((candidate) => RUN_FILE.test(candidate.name)) ?? null;
+  if (!file && files.length) {
+    showError(new Error(files.slice(0, 3).map(({ name }) => unsupported(name)).join('\n\n')));
+  }
+  const note = $('#file-note');
+  note.hidden = !file || files.length < 2;
+  note.textContent = note.hidden
+    ? ''
+    : `PASS analyses one run at a time. Using "${file.name}"; other files ignored: ${formatCount(files.length - 1)}.`;
   state.file = file;
   $('#file-name').textContent = file ? file.name : '';
   updateControls();
@@ -135,8 +172,8 @@ function setBlank(file) {
 
 /** Take a blank picked by the user (or restored by the browser), if it is an mzML file. */
 function chooseBlank(file) {
-  if (file && !/\.mzml(\.gz)?$/i.test(file.name)) {
-    showError(new Error(`The blank "${file.name}" is not an .mzML or .mzML.gz file.`));
+  if (file && !RUN_FILE.test(file.name)) {
+    showError(new Error(`The blank cannot be used. ${unsupported(file.name)}`));
     file = null;
   }
   setBlank(file);
@@ -157,6 +194,14 @@ function clearResults() {
   $('#results').hidden = true;
 }
 
+/** The category of a failed load for usage statistics; the message itself is never sent. */
+function loadOutcome({ message }) {
+  if (/truncated|closing <\/mzml>/i.test(message)) return 'truncated';
+  if (/(out of|not enough) memory/i.test(message)) return 'out_of_memory';
+  if (/invalid input file|damaged|not an mzml|mzxml|file is empty/i.test(message)) return 'bad_file';
+  return 'other';
+}
+
 async function load(file, blank) {
   const params = settings.validate();
   if (!params) {
@@ -165,24 +210,65 @@ async function load(file, blank) {
     return;
   }
   let dataset;
+  const count = file !== state.example && !state.counted.has(file);
   // The previous run stays on screen, and in the engine, until this one is read.
   const done = await runTask('Reading file', async () => {
-    dataset = await state.engine.load(file, blank ? { params, blank } : { params });
+    try {
+      dataset = await state.engine.load(file, blank ? { params, blank } : { params });
+    } catch (error) {
+      // A damaged blank is not a failure of the run that would be reported.
+      if (count && error.name !== 'AbortError' && !error.message.includes('blank file')) {
+        usage.load({ outcome: loadOutcome(error), sizeBytes: file.size, gzip: /\.gz$/i.test(file.name) });
+      }
+      throw error;
+    }
   });
   if (!done) return;
+  if (count) {
+    state.counted.add(file);
+    const { ms1, ms2, compressed, profile, polarity, instrument } = dataset.run;
+    usage.load({ outcome: 'ok', sizeBytes: file.size, ms1, ms2, gzip: compressed, profile, polarity, instrument });
+  }
   clearResults();
+  explorer.clear();
+  library.clear();
   state.loaded = { dataset, params, file, blank };
   updateStale();
   updateControls();
   showSummary();
+  try {
+    const scans = await explorer.setDataset(dataset);
+    if (scans) library.setDataset(dataset, scans);
+  } catch (error) {
+    if (error.name !== 'AbortError') showError(error);
+  }
+}
+
+function summaryCard(title, rows) {
+  return h('div', { class: 'level-card' },
+    h('h3', {}, title),
+    h('dl', {}, ...rows.flatMap(([term, value]) => [h('dt', {}, term), h('dd', {}, value)])));
+}
+
+function runCard(run) {
+  return summaryCard('Run', [
+    ['Spectra', `${formatCount(run.spectra)} (${formatCount(run.ms1)} MS1, ${formatCount(run.ms2)} MS2)`],
+    ['Retention time', `${run.rtMin.toFixed(2)}\u2013${run.rtMax.toFixed(2)} min`],
+    ['m/z range', `${run.mzMin.toFixed(2)}\u2013${run.mzMax.toFixed(2)}`],
+    ['Polarity', run.polarity],
+    ['Data type', run.profile ? 'profile' : 'centroid or not stated'],
+    ['Instrument', run.instrument ?? 'not stated'],
+    ['Compression', run.compressed ? 'gzip' : 'none'],
+  ]);
 }
 
 function showSummary() {
   const { dataset, blank } = state.loaded;
   $('#summary-file').textContent = blank ? `${dataset.fileName}, blank: ${blank.name}` : dataset.fileName;
+  $('#profile-note').hidden = !dataset.run.profile;
 
   const levels = [1, 2].filter((level) => dataset.levels[level]?.n > 0);
-  $('#summary-levels').replaceChildren(...levels.map((level) => {
+  $('#summary-levels').replaceChildren(runCard(dataset.run), ...levels.map((level) => {
     const { n, summary } = dataset.levels[level];
     const rows = [
       ['Spectra', formatCount(n)],
@@ -192,9 +278,7 @@ function showSummary() {
     if (summary.centroidedProfile) rows.push(['Centroided from profile', formatCount(summary.centroidedProfile)]);
     if (summary.blankRemoved) rows.push(['Blank peaks removed', formatCount(summary.blankRemoved)]);
     if (summary.backgroundRemoved) rows.push(['Background peaks removed', formatCount(summary.backgroundRemoved)]);
-    return h('div', { class: 'level-card' },
-      h('h3', {}, `MS${level}`),
-      h('dl', {}, ...rows.flatMap(([term, value]) => [h('dt', {}, term), h('dd', {}, value)])));
+    return summaryCard(`MS${level}`, rows);
   }));
 
   const warnings = [...dataset.warnings];
@@ -246,6 +330,8 @@ async function run() {
     analysis = await state.engine.analyze(request);
   });
   if (!done) return;
+  usage.feature('compare');
+  if (request.order === 'cluster') usage.feature('cluster-order');
   clearResults();
   showResults(analysis);
 }
@@ -256,9 +342,10 @@ function showResults(analysis) {
   state.analysis = analysis;
 
   const pairs = (analysis.n * (analysis.n - 1)) / 2;
-  $('#results-caption').textContent = `MS${analysis.level}, ${metricLabel(analysis.metric)}: ${formatCount(analysis.n)} spectra, ${formatCount(pairs)} pairs.`;
+  const mixed = dataset.run.polarity === 'mixed' ? ' Spectra of opposite polarity score 0.' : '';
+  $('#results-caption').textContent = `MS${analysis.level}, ${metricLabel(analysis.metric)}: ${formatCount(analysis.n)} spectra, ${formatCount(pairs)} pairs.${mixed}`;
   $('#results').hidden = false;
-  selectTab($('#tab-heatmap'));
+  selectResultTab($('#tab-heatmap'));
 
   elements.hide.checked = false;
   elements.hideMax.value = String(Math.max(20, Math.ceil(analysis.n * 0.1)));
@@ -289,37 +376,8 @@ function applyFilter() {
   $('#hide-info').textContent = info;
 }
 
-function selectTab(tab) {
-  for (const other of document.querySelectorAll('[role="tab"]')) {
-    const selected = other === tab;
-    other.setAttribute('aria-selected', String(selected));
-    other.tabIndex = selected ? 0 : -1;
-    $(`#${other.getAttribute('aria-controls')}`).hidden = !selected;
-  }
-  if (tab.id === 'tab-network' && state.analysis) network.compute();
-}
-
-function setupTabs() {
-  const tabs = [...document.querySelectorAll('[role="tab"]')];
-  tabs.forEach((tab, i) => {
-    tab.addEventListener('click', () => selectTab(tab));
-    tab.addEventListener('keydown', (event) => {
-      const target = {
-        ArrowLeft: tabs[(i + tabs.length - 1) % tabs.length],
-        ArrowRight: tabs[(i + 1) % tabs.length],
-        Home: tabs[0],
-        End: tabs[tabs.length - 1],
-      }[event.key];
-      if (!target) return;
-      event.preventDefault();
-      selectTab(target);
-      target.focus();
-    });
-  });
-}
-
 function setupFiles() {
-  elements.file.addEventListener('change', () => setFile(elements.file.files[0] ?? null));
+  elements.file.addEventListener('change', () => setFiles([...elements.file.files]));
   elements.blank.addEventListener('change', () => chooseBlank(elements.blank.files[0] ?? null));
   elements.blankClear.addEventListener('click', () => {
     setBlank(null);
@@ -343,20 +401,33 @@ function setupFiles() {
     elements.drop.classList.remove('dragging');
     if (state.busy) return;
     const { files } = event.dataTransfer;
+    if (!files.length) {
+      showError(new Error('Nothing that can be opened was dropped. Drop an .mzML or .mzML.gz file.'));
+      return;
+    }
     if (blankField.contains(event.target)) {
       elements.blank.files = files;
-      chooseBlank(files[0] ?? null);
+      chooseBlank(files[0]);
+      return;
+    }
+    const dropped = [...files];
+    if (library && state.loaded && dropped.every(({ name }) => LIBRARY_FILE.test(name))) {
+      clearError();
+      explorer.selectTab($('#tab-library'));
+      $('#explore').scrollIntoView({ block: 'start' });
+      library.load(dropped[0]);
       return;
     }
     elements.file.value = '';
-    setFile(files[0] ?? null);
+    setFiles(dropped);
     if (state.file) elements.load.focus();
   });
 
   elements.load.addEventListener('click', () => load(state.file, state.blank));
   elements.example.addEventListener('click', () => {
     elements.file.value = '';
-    setFile(createExample());
+    state.example = createExample();
+    setFiles([state.example]);
     setBlank(null);
     load(state.file, null);
   });
@@ -368,7 +439,15 @@ async function start() {
   $('#cite-version').textContent = VERSION;
   $('#about-open').addEventListener('click', () => $('#about-dialog').showModal());
   $('#error-close').addEventListener('click', clearError);
-  setupTabs();
+  usage.init($('#usage'));
+  selectResultTab = setupTabs($('#result-tabs'), (tab) => {
+    if (tab.id === 'tab-network' && state.analysis) {
+      usage.feature('network');
+      network.compute();
+    } else if (tab.id === 'tab-histogram') {
+      usage.feature('histogram');
+    }
+  });
   setupFiles();
 
   settings = new SettingsForm({
@@ -416,6 +495,8 @@ async function start() {
     onSupersede: () => { if (state.rescoring) state.engine.cancel(); },
   });
   histogram = new HistogramView();
+  explorer = new Explorer({ engine: state.engine, onError: showError });
+  library = new LibraryPanel({ engine: state.engine, runTask, mirror, onError: showError });
   setupExports({
     engine: state.engine,
     current: () => state.analysis && { analysis: state.analysis, fileName: state.loaded.dataset.fileName },
@@ -455,7 +536,7 @@ async function start() {
   $('#zoom-reset').addEventListener('click', () => heatmap.analysis && heatmap.reset());
 
   // Files and choices made before the engine was ready, or restored by the browser.
-  if (elements.file.files[0]) setFile(elements.file.files[0]);
+  if (elements.file.files[0]) setFiles([...elements.file.files]);
   if (elements.blank.files[0]) chooseBlank(elements.blank.files[0]);
   heatmap.setTrace($('#trace').value);
   updateControls();

@@ -17,6 +17,8 @@ pub struct RawSpectrum {
     pub precursor_mz: f32,
     /// 0 when unknown.
     pub charge: u8,
+    /// 1 positive, -1 negative, 0 unknown.
+    pub polarity: i8,
     /// From the file, else computed from the arrays.
     pub tic: f32,
     pub bpi: f32,
@@ -35,6 +37,8 @@ pub struct SpectrumMeta {
     pub bpi: f32,
     /// Peaks before preprocessing.
     pub raw_peaks: u32,
+    /// 1 positive, -1 negative, 0 unknown.
+    pub polarity: i8,
 }
 
 /// Spectra of one MS level. `offsets.len() == len() + 1`; peaks are m/z-ascending.
@@ -120,7 +124,7 @@ impl SpectrumSet {
     }
 }
 
-const META_BYTES: usize = 7 * 4;
+const META_BYTES: usize = 8 * 4;
 
 impl SpectrumSet {
     /// Compact little-endian encoding, used to hand blocks to web workers.
@@ -142,6 +146,7 @@ impl SpectrumSet {
             out.extend_from_slice(&m.tic.to_le_bytes());
             out.extend_from_slice(&m.bpi.to_le_bytes());
             out.extend_from_slice(&m.raw_peaks.to_le_bytes());
+            out.extend_from_slice(&i32::from(m.polarity).to_le_bytes());
         }
         out
     }
@@ -178,6 +183,8 @@ impl SpectrumSet {
                     tic: float(&m[4]),
                     bpi: float(&m[5]),
                     raw_peaks: u32::from_le_bytes(m[6]),
+                    // Low byte of the sign-extended value.
+                    polarity: m[7][0] as i8,
                 })
                 .collect(),
         };

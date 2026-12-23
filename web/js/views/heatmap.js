@@ -4,6 +4,7 @@
 // display order (`visible[view] = display`). The window {x0, y0, span} selects a
 // square part of it. Pixels come from the max-pooled overview until an exact
 // tile covers the window.
+import { usage } from '../telemetry.js';
 import {
   clamp, formatCount, formatPrecursor, frame, lutColor, niceStep, onThemeChange,
   packLut, pointerGestures, PRINT, sizeCanvas, theme,
@@ -202,6 +203,7 @@ export class HeatmapView {
     this.x0 = center.x - (center.x - this.x0) * ratio;
     this.y0 = center.y - (center.y - this.y0) * ratio;
     this.span = span;
+    usage.feature('heatmap-zoom');
     this.changed();
   }
 
@@ -224,6 +226,7 @@ export class HeatmapView {
     this.x0 = (a.x + b.x - span) / 2;
     this.y0 = (a.y + b.y - span) / 2;
     this.span = span;
+    usage.feature('heatmap-zoom');
     this.changed();
   }
 

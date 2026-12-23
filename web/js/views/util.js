@@ -47,6 +47,11 @@ export function formatBytes(bytes) {
 
 export const formatPrecursor = (mz) => (mz > 0 ? mz.toFixed(4) : 'unknown');
 
+export const formatPolarity = (polarity) => (polarity > 0 ? 'positive' : polarity < 0 ? 'negative' : 'unknown');
+
+/** An mzML file name without its extensions, for naming exports. */
+export const fileStem = (name) => name.replace(/\.mzml(\.gz)?$/i, '');
+
 /** Smallest of 1, 2, 5 x 10^k that is >= raw. */
 export function niceStep(raw) {
   if (!(raw > 0)) return 1;
@@ -74,6 +79,7 @@ export function frame(draw) {
 export const PRINT = {
   bg: '#ffffff', fg: '#1b1e27', muted: '#555c6e', border: '#8d93a3',
   accent: '#4b3fb5', direct: '#1f6fd1', shifted: '#c2560a', unmatched: '#8d93a3',
+  series: ['#4b3fb5', '#c2560a', '#0f766e', '#be185d', '#1f6fd1', '#4d7c0f', '#7c2d12', '#374151'],
 };
 
 /** Palette of the current light or dark theme, for canvas and SVG drawing. */
@@ -84,6 +90,7 @@ export function theme() {
     bg: value('--surface'), fg: value('--fg'), muted: value('--muted'), border: value('--border'),
     accent: value('--accent'), direct: value('--direct'), shifted: value('--shifted'),
     unmatched: value('--unmatched'),
+    series: PRINT.series.map((_, i) => value(`--series-${i + 1}`)),
   };
 }
 
@@ -175,6 +182,65 @@ export function canvasBlob(canvas) {
       'image/png',
     );
   });
+}
+
+/** Write a CSV of numbers and fixed words in chunks. Call from a user gesture. */
+export async function saveCsv(name, header, count, line) {
+  const sink = await openSink(name, 'text/csv');
+  if (!sink) return;
+  try {
+    let text = `${header}\n`;
+    for (let i = 0; i < count; i++) {
+      text += `${line(i)}\n`;
+      if (text.length > 1 << 20) {
+        await sink.write(text);
+        text = '';
+      }
+    }
+    await sink.write(text);
+    await sink.close();
+  } catch (error) {
+    await sink.abort().catch(() => {});
+    throw error;
+  }
+}
+
+export function saveSvg(name, element) {
+  const markup = new XMLSerializer().serializeToString(element);
+  return saveBlob(name, new Blob([markup], { type: 'image/svg+xml' }));
+}
+
+/** Arrow-key tabs for one tablist. Returns a function that selects a tab. */
+export function setupTabs(list, onSelect) {
+  const tabs = [...list.querySelectorAll('[role="tab"]')];
+  const select = (tab) => {
+    for (const other of tabs) {
+      const selected = other === tab;
+      other.setAttribute('aria-selected', String(selected));
+      other.tabIndex = selected ? 0 : -1;
+      $(`#${other.getAttribute('aria-controls')}`).hidden = !selected;
+    }
+  };
+  const choose = (tab) => {
+    select(tab);
+    onSelect?.(tab);
+  };
+  tabs.forEach((tab, i) => {
+    tab.addEventListener('click', () => choose(tab));
+    tab.addEventListener('keydown', (event) => {
+      const target = {
+        ArrowLeft: tabs[(i + tabs.length - 1) % tabs.length],
+        ArrowRight: tabs[(i + 1) % tabs.length],
+        Home: tabs[0],
+        End: tabs[tabs.length - 1],
+      }[event.key];
+      if (!target) return;
+      event.preventDefault();
+      choose(target);
+      target.focus();
+    });
+  });
+  return select;
 }
 
 /** Ask before a costly action. The confirming click is a fresh user gesture. */

@@ -9,6 +9,7 @@
 //! precursor removal (MS2) -> noise_factor, min_intensity, min_relative ->
 //! top_n. Run-wide, in `finish`: blank subtraction (MS1), then background (MS1).
 
+use crate::raw::RawStore;
 use crate::similarity::within;
 use crate::{mzml, Error, Params, PrecursorRemoval, RawSpectrum, Result, SpectrumMeta, SpectrumSet, Tolerance};
 use serde::Serialize;
@@ -191,6 +192,7 @@ impl Preparer {
                 tic: spectrum.tic,
                 bpi: spectrum.bpi,
                 raw_peaks,
+                polarity: spectrum.polarity,
             },
             &self.mz,
             &self.intensity,
@@ -247,12 +249,38 @@ impl Preparer {
             summary.peaks_kept = set.mz.len() as u64;
             summary.sparse_spectra = (0..set.len()).filter(|&i| set.range(i).len() < min_peaks).count() as u32;
         }
+        let has = |polarity| {
+            let mut meta = dataset.ms1.meta.iter().chain(&dataset.ms2.meta);
+            meta.any(|m| m.polarity == polarity)
+        };
+        if has(1) && has(-1) {
+            dataset.warnings.push(
+                "The run mixes positive and negative mode spectra. Spectra of opposite polarity score 0 against each other."
+                    .into(),
+            );
+        }
         dataset
     }
 }
 
 /// Validate `params`, read and prepare a run, with an optional blank run.
 pub fn load<R: Read, B: Read>(reader: R, blank: Option<B>, params: &Params) -> Result<Dataset> {
+    load_into(reader, blank, params, None)
+}
+
+/// As [`load`], also keeping every unprocessed spectrum of the run.
+pub fn load_with_raw<R: Read, B: Read>(reader: R, blank: Option<B>, params: &Params) -> Result<(Dataset, RawStore)> {
+    let mut raw = RawStore::default();
+    let dataset = load_into(reader, blank, params, Some(&mut raw))?;
+    Ok((dataset, raw))
+}
+
+fn load_into<R: Read, B: Read>(
+    reader: R,
+    blank: Option<B>,
+    params: &Params,
+    mut raw: Option<&mut RawStore>,
+) -> Result<Dataset> {
     params.validate().map_err(Error::InvalidParams)?;
     let blank = match blank {
         Some(blank_reader) => {
@@ -266,7 +294,20 @@ pub fn load<R: Read, B: Read>(reader: R, blank: Option<B>, params: &Params) -> R
         None => None,
     };
     let mut preparer = Preparer::new(params);
-    let stats = mzml::read_mzml(reader, &mut |s| preparer.push(s))?;
+    let info = mzml::read_run(reader, &mut |s| {
+        if let Some(raw) = raw.as_deref_mut() {
+            raw.push(&s)?;
+        }
+        if !s.mz.is_empty() {
+            preparer.push(s);
+        }
+        Ok(())
+    })?;
+    if let Some(raw) = raw {
+        raw.instrument = info.instrument;
+        raw.compressed = info.gzip;
+    }
+    let stats = info.stats;
     let warnings = &mut preparer.dataset.warnings;
     if stats.empty > 0 {
         warnings.push(format!("{} spectra without peaks were skipped.", stats.empty));

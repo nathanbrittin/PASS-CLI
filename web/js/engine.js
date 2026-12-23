@@ -17,6 +17,7 @@
  * @property {Uint8Array} charge          0 when unknown
  * @property {Float32Array} tic
  * @property {Float32Array} bpi
+ * @property {Int8Array} polarity         1, -1, or 0 when unknown
  * @property {Uint32Array} peaks          peaks kept per spectrum
  * @property {{peaksIn:number, peaksKept:number, sparseSpectra:number,
  *   centroidedProfile:number, blankRemoved:number, backgroundRemoved:number}} summary
@@ -25,6 +26,20 @@
  * @property {string} fileName
  * @property {{1?: LevelInfo, 2?: LevelInfo}} levels  absent when the run has no such spectra
  * @property {string[]} warnings
+ * @property {Run} run
+ *
+ * @typedef {Object} Run                  the whole file, before preprocessing
+ * @property {number} spectra             MS1 and MS2, including those without peaks
+ * @property {number} ms1
+ * @property {number} ms2
+ * @property {number} rtMin               minutes
+ * @property {number} rtMax
+ * @property {number} mzMin               0 without peaks
+ * @property {number} mzMax
+ * @property {'positive'|'negative'|'mixed'|'unknown'} polarity
+ * @property {boolean} profile            some spectrum is declared as profile data
+ * @property {string|null} instrument     model named in the file
+ * @property {boolean} compressed         the file was gzip-compressed
  *
  * @typedef {Object} Analysis
  * @property {number} id
@@ -44,6 +59,32 @@
  * @property {number} precursorMz
  * @property {Float32Array} mz
  * @property {Float32Array} intensity
+ *
+ * @typedef {Object} Scans  one entry per MS1 and MS2 spectrum
+ * @property {Uint8Array} level
+ * @property {Float32Array} rt            minutes
+ * @property {Float32Array} precursorMz   0 when unknown or MS1
+ * @property {Uint8Array} charge          0 when unknown
+ * @property {Int8Array} polarity         1, -1, or 0 when unknown
+ * @property {Uint32Array} scan           scan number
+ * @property {Float32Array} tic
+ * @property {Float32Array} bpi
+ * @property {Float32Array} bpmz          m/z of the base peak, 0 without peaks
+ * @property {Uint32Array} peaks
+ * @property {Int32Array} parent          for MS2 the preceding MS1 spectrum, else -1
+ *
+ * @typedef {Object} LibraryHit
+ * @property {number} queryIndex          position in `Scans`
+ * @property {number} libraryIndex
+ * @property {string} name
+ * @property {number} score
+ * @property {number} matched             matched peaks
+ * @property {number} precursorMz         of the query, 0 when unknown
+ * @property {number} libraryPrecursorMz  0 when unknown
+ * @property {string} adduct              '' when the library has none, as below
+ * @property {string} formula
+ * @property {string} smiles
+ * @property {string} inchikey
  */
 
 /** Largest level that `order: 'cluster'` accepts. */
@@ -80,6 +121,8 @@ const workerError = (event) =>
 
 /** A core worker and the calls waiting on it. */
 class CoreWorker {
+  /** The library file this worker was last given. */
+  library = null;
   #worker = new Worker(CORE_URL, { type: 'module' });
   #calls = new Map();
   #onProgress;
@@ -177,9 +220,11 @@ export class Engine {
   #loader = null;
   /** Score workers connected to `#core`. */
   #scorers = null;
+  /** The library file in use; each core reads it when first needed. */
+  #library = null;
 
   /**
-   * @param {{onProgress?: (p: {stage: 'read'|'score'|'cluster'|'export', done: number, total: number}) => void,
+   * @param {{onProgress?: (p: {stage: 'read'|'score'|'cluster'|'export'|'search', done: number, total: number}) => void,
    *   workers?: number}} [options]  `total` is 0 when unknown.
    */
   constructor(options = {}) {
@@ -206,7 +251,7 @@ export class Engine {
   /**
    * Parse and preprocess an .mzML or .mzML.gz file. Replaces any loaded dataset
    * once it succeeds; a failed or cancelled load keeps the previous one.
-   * Any running load, analyze or export is cancelled first.
+   * Any running load, analyze, export or library operation is cancelled first.
    * Rejects with a user-readable Error message for bad files or parameters.
    * @param {File} file
    * @param {{params: Params, blank?: File}} options
@@ -332,13 +377,104 @@ export class Engine {
   }
 
   /**
-   * Abort the running load, analyze, network or export; its promise rejects with
-   * an error named 'AbortError'. Cancelling all but a load keeps the dataset.
+   * Every MS1 and MS2 spectrum of the run, unprocessed, in acquisition order,
+   * including those without peaks. Positions in these arrays are the `index`
+   * of `rawSpectrum` and `xic`, and the `queryIndex` of library hits.
+   * @returns {Promise<Scans>}
+   */
+  async scans() {
+    return this.#requireCore().call(this.#nextId++, 'scans', {});
+  }
+
+  /**
+   * The peaks of one spectrum as read from the file.
+   * @returns {Promise<{mz: Float32Array, intensity: Float32Array, profile: boolean}>}
+   */
+  async rawSpectrum(index) {
+    return this.#requireCore().call(this.#nextId++, 'rawSpectrum', { index });
+  }
+
+  /**
+   * Extracted ion chromatogram over the MS1 spectra: intensity summed within
+   * `max(da, mz * ppm * 1e-6)`, 0 where the ion is absent.
+   * @param {{mz: number, da?: number, ppm?: number, polarity?: -1|0|1}} request  polarity 0 = all
+   * @returns {Promise<{index: Uint32Array, rt: Float32Array, intensity: Float32Array}>}
+   */
+  async xic({ mz, da = 0, ppm = 0, polarity = 0 }) {
+    return this.#requireCore().call(this.#nextId++, 'xic', { mz, da, ppm, polarity });
+  }
+
+  /**
+   * Read an .msp or .mgf library. It replaces any loaded library once it
+   * succeeds, prepared with the MS2 parameters of the loaded run, and stays
+   * usable after another file is loaded. Progress is reported as stage 'read'.
+   * @param {File} file
+   * @returns {Promise<{name: string, entries: number, skipped: number}>}
+   *   `skipped` counts malformed entries.
+   */
+  async loadLibrary(file) {
+    this.#checkAlive();
+    // Without a run the file is only checked; it is read again when searched.
+    const core = this.#core ?? (this.#utility ??= this.#createCore());
+    let info;
+    try {
+      info = await core.call(this.#nextId++, 'loadLibrary', { file });
+    } catch (error) {
+      // The worker may hold either library now; read the current one again before use.
+      core.library = null;
+      throw error;
+    }
+    this.#library = file;
+    core.library = file;
+    return info;
+  }
+
+  /**
+   * Search the MS2 spectra that have peaks against the library, with progress
+   * stage 'search'. `cosine` and `entropy` compare entries within the precursor
+   * tolerance and of compatible ion mode; `modified-*` compare all (analog
+   * search).
+   * @param {{metric: 'cosine'|'entropy'|'modified-cosine'|'modified-entropy', precursorDa: number,
+   *   precursorPpm: number, minScore: number, minMatched: number, topK: number}} options
+   * @returns {Promise<{hits: LibraryHit[], queries: number}>}  hits by query, best first;
+   *   `queries` is the number of spectra searched.
+   */
+  async searchLibrary(options) {
+    const core = this.#requireCore();
+    await this.#ensureLibrary(core);
+    this.#startScorers();
+    return core.call(this.#nextId++, 'searchLibrary', { options });
+  }
+
+  /**
+   * The peak matching behind a hit: `a` is the query, `b` the library entry.
+   * @returns {ReturnType<Engine['pair']>}
+   */
+  async libraryMatch(queryIndex, libraryIndex, metric) {
+    const core = this.#requireCore();
+    await this.#ensureLibrary(core);
+    return core.call(this.#nextId++, 'libraryMatch', { queryIndex, libraryIndex, metric });
+  }
+
+  /**
+   * Stream the hits of the last search of the loaded run as CSV.
+   * @param {(chunk: Uint8Array) => Promise<void>} write
+   */
+  async libraryExport(write) {
+    await this.#requireCore().call(this.#nextId++, 'libraryExport', {}, write);
+  }
+
+  /**
+   * Abort the running load, analyze, network, export, library load, search or
+   * library export; its promise rejects with an error named 'AbortError'.
+   * Cancelling all but a load keeps the dataset.
    */
   cancel() {
     this.#loader?.close(abortError());
     this.#loader = null;
-    if (this.#core?.abort(['analyze', 'network', 'export']) && this.#scorers) {
+    this.#utility?.abort(['loadLibrary']);
+    const cancellable = ['analyze', 'network', 'export', 'loadLibrary', 'searchLibrary', 'libraryExport'];
+    if (this.#core?.abort(cancellable) && this.#scorers) {
       // Only termination stops a worker mid-computation. Replace them at once:
       // a pending tile call still needs workers.
       this.#stopScorers();
@@ -355,6 +491,15 @@ export class Engine {
 
   #checkAlive() {
     if (this.#disposed) throw new Error('The engine has been shut down.');
+  }
+
+  /** Give `core` the library, which a core newer than `loadLibrary` has not read. */
+  async #ensureLibrary(core) {
+    const file = this.#library;
+    if (!file) throw new Error('No spectral library is loaded.');
+    if (core.library === file) return;
+    await core.call(this.#nextId++, 'loadLibrary', { file });
+    core.library = file;
   }
 
   #requireCore() {

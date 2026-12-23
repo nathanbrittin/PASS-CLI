@@ -1,5 +1,20 @@
 # Changelog
 
+## 2.1.0
+
+**Scores of mixed-polarity runs differ from 2.0.0.**
+
+### Added
+- Run summary after loading: spectrum counts, retention-time and m/z range, polarity, profile or centroid data, instrument.
+- Raw-data explorer: TIC and base-peak chromatograms, spectrum viewer and searchable scan table, with CSV and SVG export.
+- Extracted-ion chromatograms for several m/z values, with an adduct calculator.
+- Spectral library search against local MSP or MGF files, including analog search; hits are listed as candidates.
+- Optional usage statistics, off unless a collector is configured and the visitor opts in.
+- Clearer guidance when a file cannot be opened, for example vendor or mzXML files.
+
+### Fixed
+- Spectra of opposite polarity now score 0 instead of being compared with each other; a mixed-polarity run is flagged.
+
 ## 2.0.0
 
 **Scores are not comparable with 1.x.**

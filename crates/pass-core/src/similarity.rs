@@ -17,7 +17,8 @@
 //! (matchms `ModifiedCosine`); modified entropy assigns direct matches first,
 //! then shifted ones (flash hybrid search).
 //!
-//! Identical non-empty spectra score 1; any empty spectrum scores 0.
+//! Identical non-empty spectra score 1; any empty spectrum, and any pair of
+//! spectra of opposite known polarity, scores 0.
 
 use crate::{LevelParams, Metric, MetricKind, SpectrumSet, Tolerance};
 
@@ -35,6 +36,8 @@ pub struct Weighted {
     pub mz: Vec<f32>,
     pub weight: Vec<f32>,
     pub precursor_mz: Vec<f32>,
+    /// 1 positive, -1 negative, 0 unknown.
+    pub polarity: Vec<i8>,
 }
 
 impl Weighted {
@@ -104,6 +107,7 @@ pub fn weigh(set: &SpectrumSet, metric: Metric, level: &LevelParams) -> Weighted
         mz: set.mz.clone(),
         weight,
         precursor_mz: set.meta.iter().map(|m| m.precursor_mz).collect(),
+        polarity: set.meta.iter().map(|m| m.polarity).collect(),
     }
 }
 
@@ -166,6 +170,7 @@ struct Spectrum<'a> {
     mz: &'a [f32],
     weight: &'a [f32],
     precursor: f32,
+    polarity: i8,
 }
 
 impl<'a> Spectrum<'a> {
@@ -175,6 +180,7 @@ impl<'a> Spectrum<'a> {
             mz,
             weight,
             precursor: block.precursor_mz[i],
+            polarity: block.polarity[i],
         }
     }
 }
@@ -269,6 +275,10 @@ impl Scorer {
     }
 
     fn dispatch(&self, a: Spectrum, b: Spectrum, scratch: &mut Scratch, emit: impl FnMut(PeakMatch)) -> Score {
+        // Ions of opposite known polarity are never comparable.
+        if i16::from(a.polarity) * i16::from(b.polarity) < 0 {
+            return Score::default();
+        }
         match self.metric.kind {
             MetricKind::Cosine | MetricKind::WeightedCosine => self.pair(a, b, scratch, product, emit),
             MetricKind::Entropy => self.pair(a, b, scratch, entropy_term, emit),
