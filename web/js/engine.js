@@ -19,6 +19,9 @@
  * @property {Float32Array} bpi
  * @property {Int8Array} polarity         1, -1, or 0 when unknown
  * @property {Uint32Array} peaks          peaks kept per spectrum
+ * @property {Uint32Array} acquisition    position of each spectrum in `Scans`
+ * @property {Float32Array} purity        MS2: share of the precursor in the isolation
+ *   window of the preceding MS1; NaN when unknown (and always for MS1)
  * @property {{peaksIn:number, peaksKept:number, sparseSpectra:number,
  *   centroidedProfile:number, blankRemoved:number, backgroundRemoved:number}} summary
  *
@@ -27,6 +30,7 @@
  * @property {{1?: LevelInfo, 2?: LevelInfo}} levels  absent when the run has no such spectra
  * @property {string[]} warnings
  * @property {Run} run
+ * @property {string|null} blankName      file name of the blank, if one was used
  *
  * @typedef {Object} Run                  the whole file, before preprocessing
  * @property {number} spectra             MS1 and MS2, including those without peaks
@@ -38,6 +42,7 @@
  * @property {number} mzMax
  * @property {'positive'|'negative'|'mixed'|'unknown'} polarity
  * @property {boolean} profile            some spectrum is declared as profile data
+ * @property {boolean} lowResolutionMs2   most MS2 spectra were measured by an ion trap
  * @property {string|null} instrument     model named in the file
  * @property {boolean} compressed         the file was gzip-compressed
  *
@@ -45,13 +50,15 @@
  * @property {number} id
  * @property {1|2} level
  * @property {string} metric              canonical metric name
- * @property {number} n
+ * @property {number} n                   spectra compared (repeat groups when merged)
  * @property {'run'|'precursor'|'cluster'} order
- * @property {Uint32Array} permutation
+ * @property {Uint32Array} permutation    LevelInfo index per display position
  * @property {number} size                overview side, <= n
  * @property {Float32Array} overview      size*size row-major, max-pooled, display order
  * @property {Uint32Array} degree         per display position: partners scoring >= network min_score
  * @property {Float64Array} histogram     50 equal bins over [0,1] of off-diagonal pair scores
+ * @property {number} minMatched          pairs sharing fewer peaks count as 0
+ * @property {Uint32Array} members        per display position: spectra it stands for
  *
  * @typedef {Object} PeakList
  * @property {string} label
@@ -73,18 +80,35 @@
  * @property {Uint32Array} peaks
  * @property {Int32Array} parent          for MS2 the preceding MS1 spectrum, else -1
  *
+ * @typedef {Object} Feature              one precursor ion and its MS2 scans
+ * @property {number} id
+ * @property {number} precursorMz         of `bestScan`
+ * @property {number} charge              0 when unknown
+ * @property {-1|0|1} polarity
+ * @property {number} rtApex              minutes; MS1 apex of the precursor's ion chromatogram,
+ *   or the time of `bestScan` when no MS1 spectrum shows the ion
+ * @property {number} apexIntensity       0 when no MS1 spectrum shows the ion
+ * @property {number|null} blankIntensity apex in the same window of the blank; null without a blank
+ * @property {number|null} foldChange     apex over blank, Infinity when absent from the blank
+ * @property {Uint32Array} scans          positions in `Scans` of the MS2 scans, ascending
+ * @property {number} bestScan            the one of highest TIC
+ *
  * @typedef {Object} LibraryHit
  * @property {number} queryIndex          position in `Scans`
  * @property {number} libraryIndex
  * @property {string} name
  * @property {number} score
  * @property {number} matched             matched peaks
+ * @property {number} reverseScore        score counting only the query peaks that match the library's
+ * @property {number} explained           fraction of the query intensity in matched peaks
  * @property {number} precursorMz         of the query, 0 when unknown
  * @property {number} libraryPrecursorMz  0 when unknown
  * @property {string} adduct              '' when the library has none, as below
  * @property {string} formula
  * @property {string} smiles
  * @property {string} inchikey
+ * @property {string} accession           identifier in the source database
+ * @property {string} license
  */
 
 /** Largest level that `order: 'cluster'` accepts. */
@@ -276,21 +300,66 @@ export class Engine {
     this.#stopScorers();
     this.#core?.close(abortError());
     this.#core = loader;
-    return { fileName: file.name, ...dataset };
+    return { fileName: file.name, blankName: blank?.name ?? null, ...dataset };
   }
 
   /**
-   * Score all pairs of one level. `maxSize` bounds the overview side. The two
-   * most recently used analyses stay usable.
-   * @param {{level: 1|2, metric: string, order?: 'run'|'precursor'|'cluster', maxSize?: number}} request
+   * Score all pairs of one level. `maxSize` bounds the overview side. Pairs
+   * sharing fewer than `minMatched` peaks count as 0 in the overview, histogram
+   * and candidate pairs, but not in `tile`, `pair` or matrix exports.
+   * `mergeRepeats` (MS2 only) compares one spectrum per group of repeat scans:
+   * same polarity and charge, precursor within the MS1 tolerance, at most
+   * `mergeRtWindow` minutes apart and a cosine of at least 0.9 with the group's
+   * highest-TIC scan. The two most recently used analyses stay usable.
+   * @param {{level: 1|2, metric: string, order?: 'run'|'precursor'|'cluster', maxSize?: number,
+   *   minMatched?: number, mergeRepeats?: boolean, mergeRtWindow?: number}} request
    * @returns {Promise<Analysis>}
    */
-  async analyze({ level, metric, order = 'run', maxSize }) {
+  async analyze({ level, metric, order = 'run', maxSize, minMatched = 0, mergeRepeats = false, mergeRtWindow = 0.5 }) {
     const core = this.#requireCore();
     this.#startScorers();
     const id = this.#nextId++;
-    const result = await core.call(id, 'analyze', { analysisId: id, level, metric, order, maxSize });
+    const result = await core.call(id, 'analyze', {
+      analysisId: id, level, metric, order, maxSize, minMatched, mergeRepeats, mergeRtWindow,
+    });
     return { id, ...result };
+  }
+
+  /**
+   * The spectra behind one display position: its whole repeat group, or just
+   * the one spectrum when repeats were not merged.
+   * @param {Analysis} analysis
+   * @returns {Promise<Uint32Array>} LevelInfo indices, ascending
+   */
+  async members(analysis, display) {
+    return this.#requireCore().call(this.#nextId++, 'members', { analysisId: analysis.id, display });
+  }
+
+  /**
+   * The best pairs among the candidates an analysis retains (see `network`),
+   * highest score first.
+   * @param {Analysis} analysis
+   * @param {{minScore?: number, minMatched?: number, minRtDelta?: number, minMzDelta?: number,
+   *   limit?: number}} [filter]  `minRtDelta` in minutes; `minMzDelta` above 0
+   *   also drops pairs with an unknown precursor
+   * @returns {Promise<{a: number, b: number, score: number, matched: number}[]>}  a/b are display positions
+   */
+  async topPairs(analysis, { minScore = 0, minMatched = 0, minRtDelta = 0, minMzDelta = 0, limit = 100 } = {}) {
+    const filter = { minScore, minMatched, minRtDelta, minMzDelta, limit };
+    return this.#requireCore().call(this.#nextId++, 'topPairs', { analysisId: analysis.id, filter });
+  }
+
+  /**
+   * MS2 spectra whose unprocessed peaks contain every fragment and every
+   * neutral loss (a peak at precursor m/z minus the loss), and whose precursor
+   * matches `precursor` if given. m/z tolerance `max(da, mz * ppm * 1e-6)`.
+   * @param {{fragments?: number[], losses?: number[], precursor?: number|null, da?: number, ppm?: number,
+   *   minRelative?: number}} query  `minRelative`: smallest peak counted, as a fraction of the base peak
+   * @returns {Promise<Uint32Array>} positions in `Scans`, ascending
+   */
+  async findSpectra({ fragments = [], losses = [], precursor = null, da = 0, ppm = 0, minRelative = 0 }) {
+    const query = { fragments, losses, precursor, da, ppm, minRelative };
+    return this.#requireCore().call(this.#nextId++, 'findSpectra', query);
   }
 
   /**
@@ -405,6 +474,17 @@ export class Engine {
   }
 
   /**
+   * The MS2 scans grouped by ion: same polarity and charge, precursor within
+   * the MS1 tolerance, each at most `rtWindow` minutes after the one before.
+   * Ordered by apex retention time, then precursor m/z.
+   * @param {{rtWindow?: number}} [request]
+   * @returns {Promise<{features: Feature[]}>}
+   */
+  async features({ rtWindow = 1 } = {}) {
+    return this.#requireCore().call(this.#nextId++, 'features', { rtWindow });
+  }
+
+  /**
    * Read an .msp or .mgf library. It replaces any loaded library once it
    * succeeds, prepared with the MS2 parameters of the loaded run, and stays
    * usable after another file is loaded. Progress is reported as stage 'read'.
@@ -457,23 +537,15 @@ export class Engine {
   }
 
   /**
-   * Stream the hits of the last search of the loaded run as CSV.
-   * @param {(chunk: Uint8Array) => Promise<void>} write
-   */
-  async libraryExport(write) {
-    await this.#requireCore().call(this.#nextId++, 'libraryExport', {}, write);
-  }
-
-  /**
-   * Abort the running load, analyze, network, export, library load, search or
-   * library export; its promise rejects with an error named 'AbortError'.
+   * Abort the running load, analyze, network, export, library load or search;
+   * its promise rejects with an error named 'AbortError'.
    * Cancelling all but a load keeps the dataset.
    */
   cancel() {
     this.#loader?.close(abortError());
     this.#loader = null;
     this.#utility?.abort(['loadLibrary']);
-    const cancellable = ['analyze', 'network', 'export', 'loadLibrary', 'searchLibrary', 'libraryExport'];
+    const cancellable = ['analyze', 'network', 'export', 'loadLibrary', 'searchLibrary'];
     if (this.#core?.abort(cancellable) && this.#scorers) {
       // Only termination stops a worker mid-computation. Replace them at once:
       // a pending tile call still needs workers.

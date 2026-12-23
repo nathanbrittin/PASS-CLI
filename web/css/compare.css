@@ -1,0 +1,109 @@
+/* Compare workbench and the mirror-plot drawer. */
+
+/* Sidebar */
+.compare-bench .sidebar-section > *,
+.compare-bench .sidebar-section form > * { margin: 0 0 0.5rem; }
+.compare-bench .sidebar .check { display: flex; }
+.compare-bench .sidebar select { width: 100%; }
+.compare-range { display: flex; gap: 0.5rem; }
+.compare-range input[type="number"] { width: 6rem; }
+
+/* Work area: the page scrolls in small windows, see the query below. */
+.compare-work { container: compare / inline-size; }
+.compare-results { display: flex; flex-direction: column; min-width: 0; }
+.compare-results > p { margin: 0 0 0.25rem; }
+.compare-split { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.75rem; }
+.compare-main, .compare-pairs { min-width: 0; }
+
+.compare-figure { height: clamp(22rem, 100vw, 34rem); min-width: 0; overflow: auto; }
+.compare-stack { position: relative; width: max-content; margin: 0 auto; }
+.compare-stack canvas { display: block; }
+.compare-stack .compare-overlay { position: absolute; inset: 0; cursor: crosshair; }
+/* A fixed height, so that reading a cell does not resize the plot. */
+.compare-readout { height: 4.5em; overflow: auto; flex: none; }
+
+.compare-histogram-figure { height: 22rem; }
+.compare-histogram { display: block; width: 100%; height: 100%; cursor: pointer; }
+
+/* Top pairs */
+.compare-pairs h2 { font-size: 1rem; margin: 0 0 0.25rem; }
+.compare-filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.5rem; margin-bottom: 0.25rem; }
+.compare-filters .field { flex: 1 1 6rem; font-size: 0.8rem; }
+.compare-filters input[type="number"] { width: 100%; }
+.compare-pairs > .check { font-size: 0.9rem; }
+.compare-pairs > .help { margin: 0.2rem 0; }
+.compare-pair-table.vtable { height: 20rem; }
+.compare-selection > .button-group { flex-wrap: wrap; margin-top: 0.4rem; }
+.compare-selected { border-top: 1px solid var(--border); margin-top: 0.4rem; }
+.compare-selected p { margin: 0.25rem 0; font-size: 0.85rem; overflow-wrap: anywhere; }
+.compare-selected .button-group { flex-wrap: wrap; }
+.compare-selected ul { display: flex; flex-wrap: wrap; gap: 0.25rem; list-style: none; padding: 0; margin: 0.25rem 0; }
+
+/* Same condition as the fixed application shell in app.css. */
+@media (min-width: 60rem) and (min-height: 38rem) {
+  .compare-results { flex: 1 1 0; min-height: 30rem; }
+  .compare-split { flex: 1 1 0; min-height: 0; overflow: auto; grid-template-rows: minmax(24rem, 3fr) minmax(20rem, 2fr); }
+  .compare-main, .compare-panel, .compare-pairs { display: flex; flex-direction: column; min-height: 0; }
+  .compare-panel { flex: 1 1 0; overflow: auto; }
+  .compare-figure { flex: 1 1 0; height: auto; min-height: 17rem; }
+  .compare-panel > .help { margin: 0; }
+  .compare-histogram-figure { flex: 1 0 16rem; height: auto; }
+  .compare-pairs { overflow: auto; }
+  .compare-pairs > * { flex: none; }
+  .compare-pair-table.vtable { flex: 1 1 0; height: auto; min-height: 10rem; }
+  .compare-selection { max-height: 45%; overflow: auto; }
+}
+
+/* Heatmap and top pairs side by side when the work area is wide enough. */
+@container compare (min-width: 46rem) {
+  .compare-split { grid-template-columns: minmax(0, 1fr) minmax(18rem, 26rem); grid-template-rows: minmax(0, 1fr); }
+}
+
+/* Mirror-plot drawer */
+:root { --mirror-width: min(40rem, 42vw); }
+
+.mirror-drawer {
+  position: fixed;
+  z-index: 6;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: var(--mirror-width);
+  overflow: auto;
+  /* The plot is laid out for this width, so a scrollbar must not change it. */
+  scrollbar-gutter: stable;
+  padding: 0 1rem 0.75rem;
+  background: var(--surface);
+  border-left: 2px solid var(--accent);
+}
+.mirror-bar { position: sticky; top: 0; z-index: 1; background: var(--surface); padding-top: 0.75rem; }
+.mirror-head { display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
+.mirror-head h2 { font-size: 1.1rem; margin: 0; }
+.mirror-steps { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; }
+.mirror-facts { display: grid; grid-template-columns: auto 1fr; gap: 0.1rem 0.75rem; margin: 0.25rem 0; font-size: 0.9rem; }
+.mirror-candidates p { margin: 0.2rem 0; font-size: 0.9rem; font-weight: 600; overflow-wrap: anywhere; }
+/* Drawn at the width of this box, one SVG unit to a pixel. */
+.pair-plot svg { display: block; width: 100%; height: auto; }
+
+@media (min-width: 70rem) {
+  body.mirror-open { padding-right: var(--mirror-width); }
+}
+/*
+ * Beside the drawer there is not room for everything: the controls of a tab give
+ * up their column, and the top pairs stay next to the heatmap, so that the list
+ * being stepped through remains in view.
+ */
+@media (min-width: 70rem) and (max-width: 109.99rem) {
+  body.mirror-open .workbench:not(.viewer) { grid-template-columns: minmax(0, 1fr); }
+  body.mirror-open .workbench:not(.viewer) > .sidebar { display: none; }
+}
+@container compare (min-width: 34rem) {
+  body.mirror-open .compare-split { grid-template-columns: minmax(0, 1fr) minmax(15rem, 20rem); grid-template-rows: minmax(0, 1fr); }
+}
+@media (max-width: 69.99rem) {
+  .mirror-drawer { top: auto; left: 0; width: auto; height: 55vh; border-left: 0; border-top: 2px solid var(--accent); }
+}
+/* Where the page scrolls, leave room to scroll past the drawer. */
+@media (max-width: 59.99rem), (max-width: 69.99rem) and (max-height: 37.99rem) {
+  body.mirror-open { padding-bottom: 55vh; }
+}

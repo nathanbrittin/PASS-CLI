@@ -52,6 +52,17 @@ export const formatPolarity = (polarity) => (polarity > 0 ? 'positive' : polarit
 /** An mzML file name without its extensions, for naming exports. */
 export const fileStem = (name) => name.replace(/\.mzml(\.gz)?$/i, '');
 
+/**
+ * A CSV field of text from a file or library. As in the engine's exports, a
+ * leading formula sign gets a `'`, also after `;`, where some locales split cells.
+ */
+export function csvText(value) {
+  const formula = /^[=+\-@\t\r]/.test(value);
+  if (!formula && !/[",;\r\n]/.test(value)) return value;
+  const escaped = value.replaceAll('"', '""').replace(/;([=+\-@])/g, ";'$1");
+  return `"${formula ? "'" : ''}${escaped}"`;
+}
+
 /** Smallest of 1, 2, 5 x 10^k that is >= raw. */
 export function niceStep(raw) {
   if (!(raw > 0)) return 1;
@@ -210,7 +221,10 @@ export function saveSvg(name, element) {
   return saveBlob(name, new Blob([markup], { type: 'image/svg+xml' }));
 }
 
-/** Arrow-key tabs for one tablist. Returns a function that selects a tab. */
+/**
+ * Arrow-key tabs for one tablist. Returns a function that selects a tab. A tab
+ * marked `aria-disabled="true"` can take focus but cannot be chosen.
+ */
 export function setupTabs(list, onSelect) {
   const tabs = [...list.querySelectorAll('[role="tab"]')];
   const select = (tab) => {
@@ -222,6 +236,7 @@ export function setupTabs(list, onSelect) {
     }
   };
   const choose = (tab) => {
+    if (tab.getAttribute('aria-disabled') === 'true') return;
     select(tab);
     onSelect?.(tab);
   };

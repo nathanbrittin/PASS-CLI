@@ -5,17 +5,20 @@
 //!
 //! Pipeline: [`mzml::read_mzml`] -> [`preprocess::Preparer`] -> [`similarity`]
 //! -> [`tile`] (scores in blocks, never requiring the full matrix) -> [`graph`],
-//! [`color`], [`export`]. [`raw`] keeps the unprocessed spectra and [`library`]
-//! searches the MS2 spectra in a spectral library.
+//! [`color`], [`export`]. [`raw`] keeps the unprocessed spectra, [`features`]
+//! groups the MS2 spectra by ion and [`library`] searches them in a spectral
+//! library.
 
 pub mod color;
 pub mod export;
+pub mod features;
 pub mod graph;
 pub mod library;
 pub mod mzml;
 pub mod params;
 pub mod preprocess;
 pub mod raw;
+pub mod repeats;
 pub mod similarity;
 pub mod spectrum;
 pub mod tile;

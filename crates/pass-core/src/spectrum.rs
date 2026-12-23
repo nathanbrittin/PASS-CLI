@@ -17,6 +17,10 @@ pub struct RawSpectrum {
     pub precursor_mz: f32,
     /// 0 when unknown.
     pub charge: u8,
+    /// Lower and upper m/z of the precursor isolation window, if the file gives them.
+    pub isolation: Option<[f32; 2]>,
+    /// Measured by an ion trap, that is at low resolution.
+    pub ion_trap: bool,
     /// 1 positive, -1 negative, 0 unknown.
     pub polarity: i8,
     /// From the file, else computed from the arrays.

@@ -12,24 +12,18 @@ export class VirtualTable {
    */
   constructor({ container, label, columns, onActivate }) {
     this.container = container;
-    this.columns = columns;
     this.onActivate = onActivate;
     this.id = `vtable-${tables++}`;
     this.keys = [];
     this.active = -1;
     this.rowHeight = 32;
 
-    const cols = columns.map(({ width }) => {
-      const col = h('col');
-      col.style.width = `${width}ch`;
-      return col;
-    });
+    this.colgroup = h('colgroup');
+    this.header = h('tr', { 'aria-rowindex': 1 });
     this.body = h('tbody');
     this.table = h('table', { role: 'grid', tabindex: 0, 'aria-label': label },
-      h('colgroup', {}, ...cols),
-      h('thead', {}, h('tr', { 'aria-rowindex': 1 }, ...columns.map(({ title }) => h('th', { scope: 'col' }, title)))),
-      this.body);
-    this.table.style.minWidth = `${columns.reduce((sum, { width }) => sum + width, 0)}ch`;
+      this.colgroup, h('thead', {}, this.header), this.body);
+    this.layout(columns);
     container.classList.add('vtable');
     container.replaceChildren(this.table);
 
@@ -41,6 +35,23 @@ export class VirtualTable {
       if (row) this.activate(Number(row.dataset.row));
     });
     this.table.addEventListener('keydown', (event) => this.key(event));
+  }
+
+  /** Replace the columns, keeping the rows and the selection. */
+  setColumns(columns) {
+    this.layout(columns);
+    this.render();
+  }
+
+  layout(columns) {
+    this.columns = columns;
+    this.colgroup.replaceChildren(...columns.map(({ width }) => {
+      const col = h('col');
+      col.style.width = `${width}ch`;
+      return col;
+    }));
+    this.header.replaceChildren(...columns.map(({ title }) => h('th', { scope: 'col' }, title)));
+    this.table.style.minWidth = `${columns.reduce((sum, { width }) => sum + width, 0)}ch`;
   }
 
   /** `keys` is any array-like; rows appear in its order. */

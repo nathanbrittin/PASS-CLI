@@ -59,6 +59,10 @@ pub struct ReduceOptions {
     pub edge_min_matched: u32,
     /// Partners scoring at least this count toward a spectrum's degree.
     pub degree_min_score: f32,
+    /// Pairs sharing fewer peaks count as 0: they fall in the first histogram
+    /// bin, do not show in the overview, and are neither candidates nor
+    /// partners.
+    pub min_matched: u32,
 }
 
 /// Overview pixel that spectrum `index` falls into.
@@ -344,12 +348,16 @@ pub fn score_block(
         for j in if same { i + 1 } else { 0 }..nb {
             let global_j = b_start + j;
             let score = scorer.score(a, i, b, j, &mut scratch);
-            let value = score.value;
+            let counts = score.matched >= options.min_matched;
+            let value = if counts { score.value } else { 0.0 };
             if let Some(row) = row {
                 let cell = &mut pixels[row + pixel_of(global_j, options.n, options.overview_px) - cols.start];
                 *cell = cell.max(value);
             }
             histogram[((value * HISTOGRAM_BINS as f32) as usize).min(HISTOGRAM_BINS - 1)] += 1;
+            if !counts {
+                continue;
+            }
             if value >= options.degree_min_score {
                 degree[i] += 1;
                 degree[b_local + j] += 1;

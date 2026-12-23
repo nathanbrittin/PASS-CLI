@@ -9,9 +9,10 @@
 mod explore;
 mod search;
 
-use pass_core::graph::{self, Edge};
+use pass_core::graph::{self, Edge, PairFilter};
 use pass_core::preprocess::{self, LevelSummary};
 use pass_core::raw::RawStore;
+use pass_core::repeats;
 use pass_core::similarity::{weigh, Scorer, Scratch, Weighted};
 use pass_core::tile::{self, ReduceOptions};
 use pass_core::{color, export, LevelParams, Metric, NetworkParams, Params, SpectrumMeta, SpectrumSet};
@@ -241,10 +242,15 @@ impl Session {
         Ok(metric.name().to_string())
     }
 
-    /// Display order for `run` or `precursor`. Cluster order comes from [`Condensed`].
-    pub fn order(&self, level: u8, order: &str) -> Result<Vec<u32>, JsError> {
+    /// The given spectra of a level in display order, for `run` or
+    /// `precursor`; `spectra` is ascending. Cluster order comes from
+    /// [`Condensed`].
+    pub fn order(&self, level: u8, order: &str, spectra: &[u32]) -> Result<Vec<u32>, JsError> {
         let meta = &self.at(level).set.meta;
-        let mut permutation: Vec<u32> = (0..meta.len() as u32).collect();
+        let mut permutation = spectra.to_vec();
+        if permutation.iter().any(|&i| i as usize >= meta.len()) {
+            return Err(error("spectrum index out of range"));
+        }
         match order {
             "run" => {}
             "precursor" => permutation.sort_by(|&a, &b| {
@@ -262,14 +268,15 @@ impl Session {
         Ok(permutation)
     }
 
-    /// The level reordered for display, with what is needed to score it.
+    /// The spectra of `permutation`, all of the level or a selection of them,
+    /// reordered for display, with what is needed to score them.
     pub fn view(&self, level: u8, metric: &str, permutation: &[u32]) -> Result<View, JsError> {
         let data = self.at(level);
         let n = data.set.len();
-        if permutation.len() != n || permutation.iter().any(|&i| i as usize >= n) {
+        if permutation.len() > n || permutation.iter().any(|&i| i as usize >= n) {
             return Err(error("the display order does not match the loaded spectra"));
         }
-        let identity = permutation.iter().enumerate().all(|(i, &p)| i == p as usize);
+        let identity = permutation.len() == n && permutation.iter().enumerate().all(|(i, &p)| i == p as usize);
         Ok(View {
             original: Rc::clone(&data.set),
             ordered: if identity {
@@ -284,6 +291,54 @@ impl Session {
             degree_min_score: self.params.network.min_score,
         })
     }
+
+    /// Position among the MS1 and MS2 spectra of each spectrum of a level.
+    pub fn acquisition(&self, level: u8) -> Vec<u32> {
+        self.raw.indices_with_peaks(if level == 1 { 1 } else { 2 })
+    }
+
+    /// Precursor purity of each spectrum of a level, NaN when unknown (always
+    /// for MS1), see [`RawStore::purity`].
+    pub fn purity(&self, level: u8) -> Vec<f32> {
+        if level == 1 {
+            return vec![f32::NAN; self.at(1).set.len()];
+        }
+        self.ms2_ids
+            .iter()
+            .map(|&i| self.raw.purity(i as usize, self.params.ms1.tolerance))
+            .collect()
+    }
+
+    /// The MS2 spectra with their repeat scans, at most `rt_window` minutes
+    /// apart, grouped. Precursors are compared with the MS1 tolerance, being
+    /// measured in MS1 spectra.
+    pub fn repeats(&self, rt_window: f32) -> Repeats {
+        let tolerance = self.params.ms1.tolerance;
+        Repeats {
+            repeats: repeats::merge_repeats(&self.at(2).set, self.params.level(2), tolerance, rt_window),
+        }
+    }
+}
+
+/// See [`repeats::Repeats`].
+#[wasm_bindgen]
+pub struct Repeats {
+    repeats: repeats::Repeats,
+}
+
+#[wasm_bindgen]
+impl Repeats {
+    pub fn representatives(&self) -> Vec<u32> {
+        self.repeats.representatives.clone()
+    }
+
+    pub fn offsets(&self) -> Vec<u32> {
+        self.repeats.offsets.clone()
+    }
+
+    pub fn members(&self) -> Vec<u32> {
+        self.repeats.members.clone()
+    }
 }
 
 fn reduce_options(
@@ -293,6 +348,7 @@ fn reduce_options(
     edge_floor: f32,
     edge_top_k: u32,
     edge_min_matched: u32,
+    min_matched: u32,
 ) -> ReduceOptions {
     ReduceOptions {
         n,
@@ -301,6 +357,7 @@ fn reduce_options(
         edge_top_k: edge_top_k as usize,
         edge_min_matched,
         degree_min_score,
+        min_matched,
     }
 }
 
@@ -376,9 +433,17 @@ impl View {
         Ok(self.ordered.slice(start..end).to_bytes())
     }
 
-    /// The `edge_*` arguments say which candidate network edges to retain, see
-    /// [`ReduceOptions`]; they must match those given to [`score_block`].
-    pub fn reducer(&self, overview_px: u32, edge_floor: f32, edge_top_k: u32, edge_min_matched: u32) -> Reducer {
+    /// The `edge_*` arguments say which candidate network edges to retain and
+    /// `min_matched` which pairs count at all, see [`ReduceOptions`]; they must
+    /// match those given to [`score_block`].
+    pub fn reducer(
+        &self,
+        overview_px: u32,
+        edge_floor: f32,
+        edge_top_k: u32,
+        edge_min_matched: u32,
+        min_matched: u32,
+    ) -> Reducer {
         let n = self.ordered.len();
         let non_empty: Vec<bool> = self.ordered.offsets.windows(2).map(|w| w[1] > w[0]).collect();
         let options = reduce_options(
@@ -388,6 +453,7 @@ impl View {
             edge_floor,
             edge_top_k,
             edge_min_matched,
+            min_matched,
         );
         Reducer {
             accumulator: tile::Accumulator::new(options, &non_empty),
@@ -586,6 +652,31 @@ impl Reduced {
             edges,
         }
     }
+
+    /// The best retained candidate pairs of `view` passing the filter, see
+    /// [`graph::top_pairs`]: four words per pair, the display positions, the
+    /// score bits and the matched peaks.
+    #[wasm_bindgen(js_name = topPairs)]
+    pub fn top_pairs(
+        &self,
+        view: &View,
+        min_score: f32,
+        min_matched: u32,
+        min_rt_delta: f32,
+        min_mz_delta: f32,
+        limit: u32,
+    ) -> Vec<u32> {
+        let filter = PairFilter {
+            min_score,
+            min_matched,
+            min_rt_delta,
+            min_mz_delta,
+        };
+        graph::top_pairs(&self.candidates, &view.ordered.meta, &filter, limit as usize)
+            .into_iter()
+            .flat_map(|e| [e.a, e.b, e.score.to_bits(), u32::from(e.matched)])
+            .collect()
+    }
 }
 
 #[wasm_bindgen]
@@ -711,6 +802,7 @@ pub fn score_block(
     edge_floor: f32,
     edge_top_k: u32,
     edge_min_matched: u32,
+    min_matched: u32,
 ) -> Result<Vec<u8>, JsError> {
     let (scorer, level) = scoring(metric, level_json)?;
     let a = decode(a, scorer.metric, &level)?;
@@ -722,6 +814,7 @@ pub fn score_block(
         edge_floor,
         edge_top_k,
         edge_min_matched,
+        min_matched,
     );
     let b = b.as_ref().unwrap_or(&a);
     Ok(tile::score_block(&scorer, &a, a_start as usize, b, b_start as usize, &options).to_bytes())

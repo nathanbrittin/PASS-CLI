@@ -4,10 +4,10 @@
 //! and merges the results of its jobs, which the score workers compute with
 //! [`search_block`].
 
-use crate::{decode, error, matched_pair, parse_metric, scoring, written, Pair, Session};
-use pass_core::library::{self, Hit, Hits, Library, LibraryFormat, LibraryReader, Plan, SearchParams};
+use crate::{decode, error, matched_pair, parse_metric, scoring, Pair, Session};
+use pass_core::library::{self, Evidence, Hit, Hits, Library, LibraryFormat, LibraryReader, Plan, SearchParams};
 use pass_core::similarity::{weigh, Scorer};
-use pass_core::{export, LevelParams, Params};
+use pass_core::{LevelParams, Metric, Params, SpectrumSet};
 use std::rc::Rc;
 use wasm_bindgen::prelude::*;
 
@@ -157,6 +157,9 @@ impl Session {
 #[wasm_bindgen]
 pub struct Search {
     library: Rc<Library>,
+    /// The prepared MS2 spectra of the run.
+    queries: Rc<SpectrumSet>,
+    metric: Metric,
     plan: Plan,
     hits: Hits,
     level: LevelParams,
@@ -190,6 +193,8 @@ impl Search {
         let plan = library::plan(&session.at(2).set, &library.library, metric, &params);
         Ok(Search {
             library: Rc::clone(&library.library),
+            queries: Rc::clone(&session.at(2).set),
+            metric,
             hits: Hits::new(&plan, &params),
             plan,
             level: session.params.level(2).clone(),
@@ -262,11 +267,13 @@ impl Search {
 
     pub fn finish(self) -> SearchHits {
         let mut hits = self.hits.finish(&self.plan);
+        let evidence = library::evidence(&self.queries, &self.library, &hits, self.metric, &self.level);
         for hit in &mut hits {
             hit.query = self.ids[hit.query as usize];
         }
         SearchHits {
             hits,
+            evidence,
             library: self.library,
         }
     }
@@ -277,6 +284,8 @@ impl Search {
 #[wasm_bindgen]
 pub struct SearchHits {
     hits: Vec<Hit>,
+    /// Parallel to `hits`.
+    evidence: Vec<Evidence>,
     library: Rc<Library>,
 }
 
@@ -341,17 +350,21 @@ impl SearchHits {
         self.text(|c| &c.inchikey)
     }
 
-    /// CSV lines of hits `start..end`, with the header before the first one.
-    /// `session` must be the one that was searched.
-    pub fn csv(&self, session: &Session, start: u32, end: u32) -> Result<Vec<u8>, JsError> {
-        let end = (end as usize).min(self.hits.len());
-        let hits = &self.hits[(start as usize).min(end)..end];
-        written(|out| {
-            if start == 0 {
-                export::hits_csv_header(out)?;
-            }
-            export::hits_csv_rows(out, hits, &self.library, session.raw.scans())
-        })
+    pub fn accessions(&self) -> Vec<String> {
+        self.text(|c| &c.accession)
+    }
+
+    pub fn licenses(&self) -> Vec<String> {
+        self.text(|c| &c.license)
+    }
+
+    #[wasm_bindgen(js_name = reverseScore)]
+    pub fn reverse_score(&self) -> Vec<f32> {
+        self.evidence.iter().map(|e| e.reverse).collect()
+    }
+
+    pub fn explained(&self) -> Vec<f32> {
+        self.evidence.iter().map(|e| e.explained).collect()
     }
 }
 

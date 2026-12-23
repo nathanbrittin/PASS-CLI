@@ -1,0 +1,329 @@
+{
+  "scope": "small molecules: metabolites, drugs, natural products; not peptides or lipids in general",
+  "attribution": "built/attribution.html",
+  "libraries": [
+    {
+      "id": "reference",
+      "name": "MassBank + MSnLib",
+      "version": "MassBank 2026.11, MSnLib v7",
+      "scope": "small molecules: metabolites, drugs, natural products; not peptides or lipids in general",
+      "sources": [
+        {
+          "name": "MassBank",
+          "version": "2026.11",
+          "doi": "10.5281/zenodo.24082491",
+          "url": "https://zenodo.org/records/24082491",
+          "licences": [
+            "CC0 1.0",
+            "CC BY 4.0",
+            "dl-de/by-2-0"
+          ]
+        },
+        {
+          "name": "MSnLib",
+          "version": "v7",
+          "doi": "10.5281/zenodo.21105617",
+          "url": "https://zenodo.org/records/21105617",
+          "licences": [
+            "CC BY 4.0"
+          ]
+        }
+      ],
+      "modes": {
+        "positive": {
+          "file": "built/positive.mgf.gz",
+          "spectra": 100882,
+          "compounds": 47564,
+          "bytes": 14340073,
+          "sha256": "69fe9b7acdf3666e9c507c9abad3fcec851c1a01fe43dfa92c85f46a505a17ea",
+          "sources": {
+            "MassBank": 53614,
+            "MSnLib": 47268
+          },
+          "licences": {
+            "CC BY 4.0": 94463,
+            "CC0 1.0": 6419
+          }
+        },
+        "negative": {
+          "file": "built/negative.mgf.gz",
+          "spectra": 57142,
+          "compounds": 28408,
+          "bytes": 6184091,
+          "sha256": "ae151b8e569513aa1e908d8ea0a7c7f0b61484a2acaf396dc97376da41c8577f",
+          "sources": {
+            "MassBank": 20802,
+            "MSnLib": 36340
+          },
+          "licences": {
+            "CC BY 4.0": 56554,
+            "CC0 1.0": 588
+          }
+        }
+      }
+    },
+    {
+      "id": "gnps",
+      "name": "GNPS community libraries",
+      "scope": "community-deposited small molecules, natural products, drugs, pesticides and many lipids",
+      "version": "unversioned snapshot of 2026-12-23",
+      "caveat": "community-contributed, variable quality, unversioned snapshot of 2026-12-23",
+      "sources": [
+        {
+          "name": "GNPS",
+          "url": "https://library.gnps2.org/",
+          "licences": [
+            "CC0 1.0"
+          ],
+          "downloaded": "2026-12-23",
+          "files": {
+            "3-HYDROXY-ACYL-AMIDES-LIBRARY": {
+              "sha256": "b6e2ef5f5b253efb6262712d31e31d02d50b6aaefc6cdd085108b67dddefa03d",
+              "downloaded": "2026-12-23"
+            },
+            "AASDB": {
+              "sha256": "7a33a50b68620f0a773db169d7bd99a82c6f3323aff4727164a2fea3d4f85abb",
+              "downloaded": "2026-12-23"
+            },
+            "BERKELEY-LAB": {
+              "sha256": "eacd752154dd2940a23615f0ad95ab045ae78ab0da841f73992f5f214ab5bea0",
+              "downloaded": "2026-12-23"
+            },
+            "BILELIB19": {
+              "sha256": "979767e50b1f4a4caac75c40065251734a8e7563066a20b5926dec45ba5e709a",
+              "downloaded": "2026-12-23"
+            },
+            "CMMC-FOOD-BIOMARKERS": {
+              "sha256": "9998a4134ea8b7a5a42650a6f479b65c2c3b6a696d3f7162715bd7861e333026",
+              "downloaded": "2026-12-23"
+            },
+            "DMIM-DRUG-METABOLITE-LIBRARY": {
+              "sha256": "d12014641a64ad9716cda0e2a31a38f573f76ec39f35ca12bfe53a258f23f1b3",
+              "downloaded": "2026-12-23"
+            },
+            "ECRFS_DB": {
+              "sha256": "8b872151f4825355f3aaa31090093625aa879b060dc0ad862b2aeabcbd2d47c5",
+              "downloaded": "2026-12-23"
+            },
+            "ELIXDB-LICHEN-DATABASE": {
+              "sha256": "95f0a0ad4aec27d5904f71b894d4fe722fc2bb096a59d6c563173711b82297ae",
+              "downloaded": "2026-12-23"
+            },
+            "GNPS-COLLECTIONS-MISC": {
+              "sha256": "53315a47e03224582628321898bb42f791c28281984b4226bd5c287166e866f1",
+              "downloaded": "2026-12-23"
+            },
+            "GNPS-COLLECTIONS-PESTICIDES-NEGATIVE": {
+              "sha256": "dba771d1ba561d763a51f87f243eea95343e36173092f4c47cf4a8b97b0e4ccb",
+              "downloaded": "2026-12-23"
+            },
+            "GNPS-COLLECTIONS-PESTICIDES-POSITIVE": {
+              "sha256": "af53cfd896046e965a3b1d0cce85172e22ca257e2583afd58a1f376ad75e0345",
+              "downloaded": "2026-12-23"
+            },
+            "GNPS-D2-AMINO-LIPID-LIBRARY": {
+              "sha256": "45019836a1822e1ec05f2c3a698919f6815cada55b7385c2194bb106edabd108",
+              "downloaded": "2026-12-23"
+            },
+            "GNPS-EMBL-MCF": {
+              "sha256": "a75746c4036a3a188f58f87f23db82b1c3f650ccdb35729baf09bcf38ff8042d",
+              "downloaded": "2026-12-23"
+            },
+            "GNPS-FAULKNERLEGACY": {
+              "sha256": "e2f960d68b8d2852d264f95d52939a229616fb3bc3312187f9183071a4667dc1",
+              "downloaded": "2026-12-23"
+            },
+            "GNPS-IOBA-NHC": {
+              "sha256": "fc0b7c83101179a04ccdc8a35a26a63f0f633381c2d7dcb985f70e6ff94030c9",
+              "downloaded": "2026-12-23"
+            },
+            "GNPS-ION-MOBILITY-LIBRARY": {
+              "sha256": "5a796d82faa8505fc293b4e42893c4359d1e6013069e385ec34e2390c51b2cc6",
+              "downloaded": "2026-12-23"
+            },
+            "GNPS-ION-MOBILITY-LIBRARY-FILTERED": {
+              "sha256": "4a6d762e811022ca073496fecde7b2901b156c45db82f656cf8c36e5287ae206",
+              "downloaded": "2026-12-23"
+            },
+            "GNPS-LIBRARY": {
+              "sha256": "772a54570642f7eb0ad897609d9e05b71a852843000662b49f7cb7ab655b97dc",
+              "downloaded": "2026-12-23"
+            },
+            "GNPS-LIPID-MAPS-STANDARDS-SPECTRA-DB": {
+              "sha256": "23ea97320d016dd0fcd17acfdb573d4c4ea2bdd7a10918b5f9340e61b739aaab",
+              "downloaded": "2026-12-23"
+            },
+            "GNPS-MSMLS": {
+              "sha256": "aea2f43c5bf37cea7b2f0690927d6e044c2e7ed4075b927462829fff9fc4235e",
+              "downloaded": "2026-12-23"
+            },
+            "GNPS-NIH-CLINICALCOLLECTION1": {
+              "sha256": "b5888572e23d9f9948e6433f7c947f5df539d9d832118789853fdaa85564bc83",
+              "downloaded": "2026-12-23"
+            },
+            "GNPS-NIH-CLINICALCOLLECTION2": {
+              "sha256": "4d1f88261a45c19e19c078ded5a590b30cde3f5e967b55f6084cebc2958330bf",
+              "downloaded": "2026-12-23"
+            },
+            "GNPS-NIH-NATURALPRODUCTSLIBRARY": {
+              "sha256": "eb1e3b25eb9103d0eae061e066baa9637c9cf6e8cb4a5fbfb95a661e196f81dd",
+              "downloaded": "2026-12-23"
+            },
+            "GNPS-NIH-NATURALPRODUCTSLIBRARY_ROUND2_NEGATIVE": {
+              "sha256": "871eb436b5b685ee9615d99f9c1eb7cb6c9e46ada51b8b7bd7895288e2171c79",
+              "downloaded": "2026-12-23"
+            },
+            "GNPS-NIH-NATURALPRODUCTSLIBRARY_ROUND2_POSITIVE": {
+              "sha256": "6d9ad4edb7c87921e92d6e0028164bb574513716eaab76be3f3fe790aa0ec076",
+              "downloaded": "2026-12-23"
+            },
+            "GNPS-NIH-SMALLMOLECULEPHARMACOLOGICALLYACTIVE": {
+              "sha256": "85349058b4dbeb1353a688f15007c8a6e0bbd550d4cac3db0138b74c18c8ab2d",
+              "downloaded": "2026-12-23"
+            },
+            "GNPS-NUTRI-METAB-FEM-NEG": {
+              "sha256": "a8b8be77680f1fc5ccf981989730fc28cbc6f4a68c1ac29b4b635a478191e4c9",
+              "downloaded": "2026-12-23"
+            },
+            "GNPS-NUTRI-METAB-FEM-POS": {
+              "sha256": "dc65bb247a2b9e2ca45d5514f2cf96005660b458ed526959fee02f535511561a",
+              "downloaded": "2026-12-23"
+            },
+            "GNPS-REFRAME-DRUG-CCS-LIBRARY": {
+              "sha256": "59e9da8fed5e8dac073291fbad0171872b9734d81deea123537f0a6987415c89",
+              "downloaded": "2026-12-23"
+            },
+            "GNPS-SAM-SIK-KANG-LEGACY-LIBRARY": {
+              "sha256": "514a85a5966059b24c6b28bb57d316f27e8a50bdb9675c52fd28b58f76ce4fdf",
+              "downloaded": "2026-12-23"
+            },
+            "GNPS-SCIEX-LIBRARY": {
+              "sha256": "bf587001c067634c7b2ac7acfca40471106ee31c0fe436220aefe4d68e50ac47",
+              "downloaded": "2026-12-23"
+            },
+            "GNPS-SELLECKCHEM-FDA-PART2": {
+              "sha256": "8dcaf08f2eeaca9132bddae0d76a0398c3f2b8e9759f83e1fc55ee28ae26bd53",
+              "downloaded": "2026-12-23"
+            },
+            "GNPS-XENORHABDUS-PHOTORHABDUS-COMPOUNDS-LIBRARY": {
+              "sha256": "1c749aabd8babf97fc168141d31e957b5320ca4ac54f32f0998a94a75d77ef6c",
+              "downloaded": "2026-12-23"
+            },
+            "HCE-CELL-LYSATE-LIPIDS": {
+              "sha256": "3c4da6fa201eca4a19b90552920eacface0ef5aea04e0e6604c4aa8865e1125c",
+              "downloaded": "2026-12-23"
+            },
+            "IQAMDB": {
+              "sha256": "76fd1077e3aeb4962ce7109de408179fee5bb67d3846f8202bd0727df9e095b3",
+              "downloaded": "2026-12-23"
+            },
+            "LDB_NEGATIVE": {
+              "sha256": "41d282f7d52c88a16b2f1c22742d129adfe7ddfd63d7b711d6ebf8c8c84941e8",
+              "downloaded": "2026-12-23"
+            },
+            "LDB_POSITIVE": {
+              "sha256": "774aaa3dfc2e26f32f8b76e83ee25daad3d17f09f0fd514751a2de83891b43da",
+              "downloaded": "2026-12-23"
+            },
+            "LEAFBOT": {
+              "sha256": "d8b6e1a501444d3a02b073236ffc0c037c384d8a914a6b5e9b3cb854d578fd1f",
+              "downloaded": "2026-12-23"
+            },
+            "MCE-DRUG": {
+              "sha256": "c58a17ba54a25c00fbc4277a5a1cf28796413dc967af4d76551f06cf660666a4",
+              "downloaded": "2026-12-23"
+            },
+            "MIADB": {
+              "sha256": "8c4d4840bdb353991502ec08e29c4c5cf6a07f97cd8772aed7dc6b894c466bcb",
+              "downloaded": "2026-12-23"
+            },
+            "MMV_NEGATIVE": {
+              "sha256": "6cfe89bded1c83030536c4cc439e50a21e9e9e2f9978cf9fa203767a2429abfe",
+              "downloaded": "2026-12-23"
+            },
+            "MMV_POSITIVE": {
+              "sha256": "73ad4a544c2f5410a3fbff0ecf0d2671169292eda1857850c1988a318b752a38",
+              "downloaded": "2026-12-23"
+            },
+            "NEO-MSMS": {
+              "sha256": "7c2df30384b41f70a0544fa03134c1feb93d9bbe2c40e440d430b22b7a4dc661",
+              "downloaded": "2026-12-23"
+            },
+            "PHENOLICSDB": {
+              "sha256": "e744975a6885eb4f66aacb2f32d4d0a3624e4dba64a86b81b928e2c6362d94e6",
+              "downloaded": "2026-12-23"
+            },
+            "PNNL-LIPIDS-NEGATIVE": {
+              "sha256": "dd90497a3eab0ffe3f9354c7f022f167ec168b097f25c367881d3ea6593340d6",
+              "downloaded": "2026-12-23"
+            },
+            "PNNL-LIPIDS-POSITIVE": {
+              "sha256": "fe50660ea680f37342f0de7bc7946db56379775e321b44adc9302cd151e0e570",
+              "downloaded": "2026-12-23"
+            },
+            "PSU-MSMLS": {
+              "sha256": "242c3de90d9b515ef3b7cb5bc055e0387ed59d0529218b5285c4a4dcc50e884e",
+              "downloaded": "2026-12-23"
+            },
+            "PYRROLIZIDINE-ALKALOID-SPECTRAL-LIBRARY": {
+              "sha256": "d93e3474a4468d5a1af5aaf9ef3147a695a92422952f25f7c2b080336e6dc344",
+              "downloaded": "2026-12-23"
+            },
+            "TUEBINGEN-NATURAL-PRODUCT-COLLECTION": {
+              "sha256": "d5004743bc23931a5332bb8a81ef7841735d2c8fdc220feddb3c33bf2dbc651a",
+              "downloaded": "2026-12-23"
+            },
+            "UM-NPDC": {
+              "sha256": "ddc9785d9c125adf7c400273c23d3675016744ee38cdae31f78fad8b4c207f7e",
+              "downloaded": "2026-12-23"
+            },
+            "WFSR-LIBRARY": {
+              "sha256": "e7057d2774f30b89cb090ab5bb196dd5d7c72443531d6d0d91290328efda9a73",
+              "downloaded": "2026-12-23"
+            },
+            "WINE-DB-ORBITRAP": {
+              "sha256": "0dac0e747cfa98df3e6697b3564aa16e78e343d7986f2547e3919c803d678450",
+              "downloaded": "2026-12-23"
+            },
+            "WINE-DB-QTOF": {
+              "sha256": "8b3076d24a7164bb5b4562927d94c0ec4f403ea2fb3b27f6ba5baecdf4a79be7",
+              "downloaded": "2026-12-23"
+            },
+            "XANTHONES-DB": {
+              "sha256": "c015bc6fe9d5141d24223caf02a1a6d8116ef92b2f6b8bd06eda13e69d09a702",
+              "downloaded": "2026-12-23"
+            }
+          }
+        }
+      ],
+      "modes": {
+        "positive": {
+          "file": "built/gnps-positive.mgf.gz",
+          "spectra": 143613,
+          "compounds": 27793,
+          "bytes": 24619439,
+          "sha256": "84174d1b44b25830d947d6fca6080e650ece7975c793182240e42fae2151ee0d",
+          "sources": {
+            "GNPS": 143613
+          },
+          "licences": {
+            "CC0 1.0": 143613
+          }
+        },
+        "negative": {
+          "file": "built/gnps-negative.mgf.gz",
+          "spectra": 38187,
+          "compounds": 7351,
+          "bytes": 4613661,
+          "sha256": "69f3d4dba15e33a29d842d74c9d3f689a2c8107acb6cdbd8c89ce4a1372ffdaf",
+          "sources": {
+            "GNPS": 38187
+          },
+          "licences": {
+            "CC0 1.0": 38187
+          }
+        }
+      }
+    }
+  ]
+}

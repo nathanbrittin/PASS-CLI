@@ -9,6 +9,7 @@
 //! precursor removal (MS2) -> noise_factor, min_intensity, min_relative ->
 //! top_n. Run-wide, in `finish`: blank subtraction (MS1), then background (MS1).
 
+use crate::features::BlankRun;
 use crate::raw::RawStore;
 use crate::similarity::within;
 use crate::{mzml, Error, Params, PrecursorRemoval, RawSpectrum, Result, SpectrumMeta, SpectrumSet, Tolerance};
@@ -268,7 +269,8 @@ pub fn load<R: Read, B: Read>(reader: R, blank: Option<B>, params: &Params) -> R
     load_into(reader, blank, params, None)
 }
 
-/// As [`load`], also keeping every unprocessed spectrum of the run.
+/// As [`load`], also keeping every unprocessed spectrum of the run and, with a
+/// blank, what [`crate::features::find`] compares of its raw MS1 spectra.
 pub fn load_with_raw<R: Read, B: Read>(reader: R, blank: Option<B>, params: &Params) -> Result<(Dataset, RawStore)> {
     let mut raw = RawStore::default();
     let dataset = load_into(reader, blank, params, Some(&mut raw))?;
@@ -282,17 +284,6 @@ fn load_into<R: Read, B: Read>(
     mut raw: Option<&mut RawStore>,
 ) -> Result<Dataset> {
     params.validate().map_err(Error::InvalidParams)?;
-    let blank = match blank {
-        Some(blank_reader) => {
-            let mut preparer = Preparer::for_blank(params);
-            mzml::read_mzml(blank_reader, &mut |s| preparer.push(s)).map_err(|e| match e {
-                Error::Format(message) => Error::Format(format!("blank file: {message}")),
-                other => other,
-            })?;
-            Some(preparer.finish(None))
-        }
-        None => None,
-    };
     let mut preparer = Preparer::new(params);
     let info = mzml::read_run(reader, &mut |s| {
         if let Some(raw) = raw.as_deref_mut() {
@@ -303,6 +294,31 @@ fn load_into<R: Read, B: Read>(
         }
         Ok(())
     })?;
+    // The blank is read second: which of its raw peaks are kept depends on the precursors of the run.
+    let blank = match blank {
+        Some(blank_reader) => {
+            let mut blank_preparer = Preparer::for_blank(params);
+            let mut kept = raw.as_deref().map(|raw| BlankRun::new(raw, params.ms1.tolerance));
+            mzml::read_run(blank_reader, &mut |s| {
+                if let Some(kept) = &mut kept {
+                    kept.push(&s)?;
+                }
+                if !s.mz.is_empty() {
+                    blank_preparer.push(s);
+                }
+                Ok(())
+            })
+            .map_err(|e| match e {
+                Error::Format(message) => Error::Format(format!("blank file: {message}")),
+                other => other,
+            })?;
+            if let (Some(raw), Some(kept)) = (raw.as_deref_mut(), kept) {
+                raw.blank = Some(Box::new(kept.finish()));
+            }
+            Some(blank_preparer.finish(None))
+        }
+        None => None,
+    };
     if let Some(raw) = raw {
         raw.instrument = info.instrument;
         raw.compressed = info.gzip;
@@ -322,7 +338,7 @@ fn load_into<R: Read, B: Read>(
 }
 
 /// One centroid per local maximum (a flat top counts once).
-fn centroid(mz: &[f64], intensity: &[f32], out: &mut Vec<Peak>) {
+pub(crate) fn centroid<M: Copy + Into<f64>>(mz: &[M], intensity: &[f32], out: &mut Vec<(f32, f32)>) {
     let n = mz.len().min(intensity.len());
     let height = |i: usize| {
         let h = intensity[i];
@@ -352,7 +368,7 @@ fn centroid(mz: &[f64], intensity: &[f32], out: &mut Vec<Peak>) {
             for (i, &peak_mz) in (left..).zip(&mz[left..=right]) {
                 let h = height(i);
                 if h >= 0.5 * apex {
-                    weighted += peak_mz * f64::from(h);
+                    weighted += peak_mz.into() * f64::from(h);
                     sum += f64::from(h);
                 }
             }

@@ -63,6 +63,7 @@ fn options() -> ReduceOptions {
         edge_top_k: 4,
         edge_min_matched: 6,
         degree_min_score: 0.6,
+        min_matched: 0,
     }
 }
 
@@ -245,6 +246,7 @@ fn network_from_candidates_equals_network_from_all_pairs() {
             edge_top_k: params.top_k as usize,
             edge_min_matched: min_matched,
             degree_min_score: params.min_score,
+            min_matched: 0,
         };
         let mut accumulator = Accumulator::new(options, &non_empty);
         for (i, j) in block_pairs(ranges.len()) {

@@ -119,8 +119,9 @@ function svgPainter(root) {
 
 /**
  * `data` is `{series: [{x, y, label}], mode: 'line'|'sticks', xTitle, yTitle,
- * minSpan, labels}`; every x is ascending, and hover, keyboard and click report
- * point indices of the first series.
+ * minSpan, labels, markers}`; every x is ascending, and hover, keyboard and click
+ * report point indices of the first series. `markers` is `[{series, x}]`, events
+ * marked on the baseline in the colour of their series.
  */
 export class Plot {
   constructor({ canvas, readout, live, describe, onSelect }) {
@@ -394,6 +395,17 @@ export class Plot {
       if (to > 0 && to < x.length) points.push(...edge(to - 1, to, x1));
       painter.polyline(points, color, 1.3, series.length > 1 ? DASHES[s] : []);
     });
+
+    // Events such as MS2 scans: triangles on the baseline, in rows by series.
+    for (const { x: events, series: s } of this.data.markers ?? []) {
+      const color = series.length > 1 ? pal.series[s] : pal.shifted;
+      const y = base - s * 7;
+      for (const value of events) {
+        if (value < x0 || value > x1) continue;
+        const at = X(value);
+        painter.polyline([at - 4, y, at, y - 7, at + 4, y, at - 4, y], color, 1.5);
+      }
+    }
 
     if (peaks.length) {
       const { x, y } = series[0];

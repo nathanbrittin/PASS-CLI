@@ -1,6 +1,7 @@
 use flate2::{write::GzEncoder, Compression};
 use mzdata::spectrum::{bindata::BinaryCompressionType, ArrayType, BinaryDataArrayType, DataArray};
 use pass_core::{
+    features::find,
     mzml::{read_mzml, ReadStats},
     preprocess::load_with_raw,
     Error, Params, RawSpectrum,
@@ -491,4 +492,77 @@ fn extracts_ion_chromatograms_from_raw_ms1_peaks() {
     assert_eq!(raw.xic(100.0, 0.001, 50.0, 1).unwrap().intensity, [15.0, 0.0]);
 
     assert!(raw.xic(0.0, 0.01, 0.0, 0).is_err());
+}
+
+#[test]
+fn reads_isolation_windows_and_detects_ion_traps() {
+    let instrument = format!(
+        r#"<instrumentConfigurationList count="1"><instrumentConfiguration id="IC1"><componentList count="1"><analyzer order="1">{}</analyzer></componentList></instrumentConfiguration></instrumentConfigurationList>"#,
+        cv("MS:1000291", "linear ion trap", ""),
+    );
+    let precursor = format!(
+        r#"<precursorList count="1"><precursor><isolationWindow>{}{}{}</isolationWindow><selectedIonList count="1"><selectedIon>{}</selectedIon></selectedIonList></precursor></precursorList>"#,
+        cv("MS:1000827", "isolation window target m/z", "200"),
+        cv("MS:1000828", "isolation window lower offset", "1"),
+        cv("MS:1000829", "isolation window upper offset", "1"),
+        cv("MS:1000744", "selected ion m/z", "200"),
+    );
+    // Without a filter string the analyzer of the configuration decides.
+    for (filter, low_resolution) in [("", true), ("ITMS + c Full ms2", true), ("FTMS + p Full ms2", false)] {
+        let filter = match filter {
+            "" => String::new(),
+            value => format!(r#"<userParam name="filter string" type="xsd:string" value="{value}"/>"#),
+        };
+        let xml = document_with(
+            &instrument,
+            2,
+            &[
+                timed(
+                    1,
+                    1,
+                    1.0,
+                    "+",
+                    "",
+                    &peaks(&[199.5, 200.0, 200.8, 205.0], &[10.0, 60.0, 30.0, 100.0]),
+                ),
+                timed(2, 2, 1.5, "+", &format!("{filter}{precursor}"), &peaks(&[50.0], &[1.0])),
+            ],
+        );
+        let (_, raw) = load_with_raw(xml.as_bytes(), None::<&[u8]>, &Params::default()).unwrap();
+        assert_eq!(raw.summary().low_resolution_ms2, low_resolution, "{filter}");
+        assert_eq!(raw.purity(1, pass_core::Tolerance::default()), 0.6);
+    }
+}
+
+#[test]
+fn features_are_compared_with_the_raw_ms1_of_the_blank() {
+    let ms2 = |scan, minutes, mz: &str| {
+        let precursor = format!(
+            r#"<precursorList count="1"><precursor><selectedIonList count="1"><selectedIon>{}</selectedIon></selectedIonList></precursor></precursorList>"#,
+            cv("MS:1000744", "selected ion m/z", mz),
+        );
+        timed(scan, 2, minutes, "+", &precursor, &peaks(&[50.0], &[1.0]))
+    };
+    let sample = document(&[
+        timed(1, 1, 1.0, "+", "", &peaks(&[200.0, 300.0], &[500.0, 50.0])),
+        ms2(2, 1.1, "200.0"),
+        ms2(3, 1.2, "300.0"),
+    ]);
+    let blank = document(&[timed(1, 1, 1.0, "+", "", &peaks(&[200.0, 250.0], &[50.0, 999.0]))]);
+    let params = Params::default();
+    let compare = |blank: &str| {
+        let (_, raw) = load_with_raw(sample.as_bytes(), Some(blank.as_bytes()), &params).unwrap();
+        find(&raw, params.ms1.tolerance, 1.0)
+            .unwrap()
+            .iter()
+            .map(|f| (f.apex_intensity, f.blank_intensity, f.fold_change()))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        compare(&blank),
+        [(500.0, Some(50.0), Some(10.0)), (50.0, Some(0.0), Some(f32::INFINITY))]
+    );
+    // A blank without MS1 spectra measured nothing to compare with.
+    let without_ms1 = document(&[ms2(1, 1.0, "200.0")]);
+    assert_eq!(compare(&without_ms1), [(500.0, None, None), (50.0, None, None)]);
 }

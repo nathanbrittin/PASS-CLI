@@ -4,18 +4,35 @@
 // display order (`visible[view] = display`). The window {x0, y0, span} selects a
 // square part of it. Pixels come from the max-pooled overview until an exact
 // tile covers the window.
+//
+// Cell states: a score of 0 has the colour of 0; a score between 0 and the hide
+// threshold, or (in exact tiles) with too few matched peaks, is left transparent
+// over a muted ground (hatched when cells are large) so that it cannot be read
+// as zero and does not stand out over real scores.
 import { usage } from '../telemetry.js';
+import { pairText } from './toppairs.js';
 import {
-  clamp, formatCount, formatPrecursor, frame, lutColor, niceStep, onThemeChange,
-  packLut, pointerGestures, PRINT, sizeCanvas, theme,
+  clamp, formatCount, frame, lutColor, niceStep, onThemeChange, packLut, pointerGestures, PRINT,
+  sizeCanvas, theme,
 } from './util.js';
 
 const TILE_SPAN = 1000;
 const TILE_CELLS = 4_000_000;
 const MIN_SPAN = 4;
+/** Smallest plot side; a smaller figure scrolls instead. */
+const MIN_SIDE = 240;
+/** Span shown by "zoom to pair". */
+const PAIR_SPAN = 32;
+/** Cells at least this wide, in CSS pixels, are large enough for hatching. */
+const HATCH_CELL = 8;
+/** Cell value of a pair masked for too few matched peaks. */
+const MASKED = -1;
 
-/** Colour a window of a square-celled matrix into `canvas`; max-pools when cells outnumber pixels. */
-function renderWindow(canvas, source, sx, sy, span, size, words) {
+/**
+ * Colour a window of a square-celled matrix into `canvas`; max-pools when cells
+ * outnumber pixels. `word(score)` is the pixel of a cell.
+ */
+function renderWindow(canvas, source, sx, sy, span, size, word) {
   const { values, width, height } = source;
   const pooled = span > size;
   const x0 = Math.max(0, Math.floor(sx));
@@ -27,12 +44,11 @@ function renderWindow(canvas, source, sx, sy, span, size, words) {
   const context = canvas.getContext('2d');
   const image = context.createImageData(canvas.width, canvas.height);
   const pixels = new Uint32Array(image.data.buffer);
-  const color = (v) => words[v >= 1 ? 255 : v > 0 ? (v * 255 + 0.5) | 0 : 0];
 
   if (!pooled) {
     for (let r = 0, p = 0; r < rows; r++) {
       const base = (y0 + r) * width + x0;
-      for (let c = 0; c < columns; c++, p++) pixels[p] = color(values[base + c]);
+      for (let c = 0; c < columns; c++, p++) pixels[p] = word(values[base + c]);
     }
     context.putImageData(image, 0, 0);
     return { dx: sx - x0, dy: sy - y0, extent: span };
@@ -49,7 +65,8 @@ function renderWindow(canvas, source, sx, sy, span, size, words) {
   const ys = bounds(sy, height);
   const line = new Float32Array(size);
   for (let r = 0, p = 0; r < size; r++) {
-    line.fill(0);
+    // Below MASKED, so that a pixel of only masked cells stays masked.
+    line.fill(-Infinity);
     const rowEnd = Math.max(ys[r + 1], ys[r] + 1);
     for (let y = ys[r]; y < rowEnd; y++) {
       const base = y * width;
@@ -60,25 +77,55 @@ function renderWindow(canvas, source, sx, sy, span, size, words) {
         line[c] = best;
       }
     }
-    for (let c = 0; c < size; c++, p++) pixels[p] = color(line[c]);
+    for (let c = 0; c < size; c++, p++) pixels[p] = word(line[c]);
   }
   context.putImageData(image, 0, 0);
   return { dx: 0, dy: 0, extent: size };
 }
 
+/** Diagonal hatching over `ground`. */
+function hatch(context, ground, stroke) {
+  const tile = document.createElement('canvas');
+  tile.width = tile.height = 6;
+  const g = tile.getContext('2d');
+  g.fillStyle = ground;
+  g.fillRect(0, 0, 6, 6);
+  g.strokeStyle = stroke;
+  g.lineWidth = 1;
+  g.beginPath();
+  g.moveTo(-1, 7);
+  g.lineTo(7, -1);
+  g.stroke();
+  return context.createPattern(tile, 'repeat');
+}
+
+const scoreLabel = (value) => (Number.isInteger(value * 10) ? value.toFixed(1) : value.toFixed(2));
+
 export class HeatmapView {
-  constructor({ engine, figure, base, overlay, readout, live, onPair, onError }) {
+  /**
+   * `onPick(row, col)` receives display positions of a clicked cell; `onWindow()`
+   * follows a change of the shown window; `onDraw(pooled)` reports whether cells
+   * stand for several pairs.
+   */
+  constructor({ engine, figure, base, overlay, readout, live, onPick, onWindow, onDraw, onError }) {
     this.engine = engine;
     this.figure = figure;
     this.base = base;
     this.overlay = overlay;
     this.readout = readout;
     this.live = live;
-    this.onPair = onPair;
+    this.onPick = onPick;
+    this.onWindow = onWindow;
+    this.onDraw = onDraw;
     this.onError = onError;
+    this.idle = readout.textContent;
     this.analysis = null;
     this.lut = null;
-    this.trace = 'tic';
+    this.words = null;
+    this.style = {
+      reverse: false, min: 0, max: 1, floor: 0, mask: true, trace: 'tic', labels: 'auto', crosshair: true,
+    };
+    this.selected = null;
     this.scratch = document.createElement('canvas');
     this.redraw = frame(() => this.draw());
     this.redrawOverlay = frame(() => this.drawOverlay());
@@ -96,14 +143,13 @@ export class HeatmapView {
     overlay.addEventListener('keydown', (event) => this.key(event));
     overlay.addEventListener('blur', () => { this.keyboard = false; this.redrawOverlay(); });
     new ResizeObserver(this.redraw).observe(figure);
-    window.addEventListener('resize', this.redraw);
     onThemeChange(this.redraw);
   }
 
-  setAnalysis(analysis, info, lut) {
+  setAnalysis(analysis, info) {
     this.analysis = analysis;
     this.info = info;
-    this.setLut(lut);
+    this.selected = null;
     this.setFilter(null);
   }
 
@@ -113,21 +159,67 @@ export class HeatmapView {
     this.visible = null;
     this.image = null;
     this.layout = null;
+    this.selected = null;
     clearTimeout(this.tileTimer);
     clearTimeout(this.hoverTimer);
-    this.readout.textContent = 'Point at a cell to read its score.';
+    this.readout.textContent = this.idle;
   }
 
   setLut(lut) {
     this.lut = lut;
-    this.words = packLut(lut);
+    this.pack();
+  }
+
+  /**
+   * Display choices: `reverse`, colour range `min`..`max`, hide threshold
+   * `floor` (0 = off), `mask`, `trace` ('', 'tic', 'bpi'), axis `labels`
+   * ('auto', 'rt', 'scan', 'precursor') and `crosshair`.
+   */
+  setStyle(changes) {
+    Object.assign(this.style, changes);
+    this.pack();
+    if (!this.analysis) return;
+    if ('trace' in changes) this.updateSeries();
+    if ('mask' in changes && this.tile) this.applyMask(this.tile);
+    if ('mask' in changes) this.fetchTile();
     this.redraw();
   }
 
-  setTrace(trace) {
-    this.trace = trace;
-    this.updateSeries();
+  pack() {
+    if (!this.lut) return;
+    const words = packLut(this.lut);
+    if (this.style.reverse) words.reverse();
+    this.words = words;
     this.redraw();
+  }
+
+  /** Cell value to pixel under the current colour range and hide threshold. */
+  painter() {
+    const { min, max, floor } = this.style;
+    const { words } = this;
+    const scale = 255 / (max - min);
+    return (v) => {
+      if (v < 0 || (v > 0 && v < floor)) return 0;
+      return words[v >= max ? 255 : v > min ? ((v - min) * scale + 0.5) | 0 : 0];
+    };
+  }
+
+  /** Whether some cells can be left hidden. */
+  hides() {
+    return this.style.floor > 0 || (this.style.mask && this.analysis.minMatched > 0);
+  }
+
+  /**
+   * The ground that shows through hidden cells: the colour of a score of 0 pulled
+   * towards grey, so that it never outshines a real score, hatched only when
+   * cells are large enough to carry the lines without turning into speckle.
+   */
+  hiddenFill(context, { side }) {
+    const zero = this.style.reverse ? 255 * 3 : 0;
+    const towardsGrey = (share) => `rgb(${[0, 1, 2]
+      .map((channel) => Math.round(this.lut[zero + channel] * (1 - share) + 128 * share)).join(' ')})`;
+    const ground = towardsGrey(0.4);
+    return side / this.span >= HATCH_CELL ? hatch(context, ground, towardsGrey(0.75)) : ground;
   }
 
   /** Hide spectra with more than `maxDegree` similar partners; null shows all. */
@@ -179,14 +271,16 @@ export class HeatmapView {
   }
 
   updateSeries() {
-    if (!this.analysis) return;
-    const source = this.info[this.trace];
+    this.series = null;
+    if (!this.analysis || !this.style.trace) return;
+    const source = this.info[this.style.trace];
     const { permutation } = this.analysis;
     this.series = new Float32Array(this.count);
     for (let v = 0; v < this.count; v++) this.series[v] = source[permutation[this.visible[v]]];
   }
 
   reset() {
+    if (!this.analysis) return;
     this.x0 = 0;
     this.y0 = 0;
     this.span = this.count;
@@ -237,7 +331,60 @@ export class HeatmapView {
     this.overlay.style.touchAction = this.span < this.count ? 'none' : 'pan-y';
     this.redraw();
     clearTimeout(this.tileTimer);
-    this.tileTimer = setTimeout(() => this.fetchTile(), 150);
+    this.tileTimer = setTimeout(() => {
+      this.fetchTile();
+      this.onWindow();
+    }, 150);
+  }
+
+  /** Position of a display index among the shown spectra, or -1. */
+  viewOf(display) {
+    let low = 0;
+    let high = this.count - 1;
+    while (low <= high) {
+      const middle = (low + high) >> 1;
+      if (this.visible[middle] === display) return middle;
+      if (this.visible[middle] < display) low = middle + 1;
+      else high = middle - 1;
+    }
+    return -1;
+  }
+
+  /**
+   * Mark the pair (display positions), centring the window on it if it is out
+   * of view, or zooming in on it if `zoom`. False when the filter hides one of
+   * the two.
+   */
+  focusPair(a, b, zoom = false) {
+    if (!this.analysis) return false;
+    this.selected = { a, b };
+    const row = this.viewOf(a);
+    const col = this.viewOf(b);
+    if (row < 0 || col < 0) {
+      this.redrawOverlay();
+      return false;
+    }
+    this.cursor = { x: col, y: row };
+    const inside = (view, start) => view >= start && view + 1 <= start + this.span;
+    if (!zoom && inside(col, this.x0) && inside(row, this.y0)) {
+      this.redrawOverlay();
+      return true;
+    }
+    if (zoom) {
+      this.span = Math.min(this.count, PAIR_SPAN);
+      usage.feature('heatmap-zoom');
+    }
+    this.x0 = col + 0.5 - this.span / 2;
+    this.y0 = row + 0.5 - this.span / 2;
+    this.changed();
+    return true;
+  }
+
+  /** Display positions of the rows and columns of the window, ascending. */
+  windowSpectra() {
+    if (!this.analysis) return null;
+    const range = (start) => this.visible.subarray(Math.floor(start), Math.min(this.count, Math.ceil(start + this.span)));
+    return { rows: range(this.y0), cols: range(this.x0), whole: this.span >= this.count };
   }
 
   /** True when the tile already holds every cell of the window. */
@@ -247,10 +394,24 @@ export class HeatmapView {
       && t.col + t.width >= this.x0 + this.span - 1e-6 && t.row + t.height >= this.y0 + this.span - 1e-6;
   }
 
+  /** `tile.values` as drawn: pairs with too few matched peaks marked when masking. */
+  applyMask(tile) {
+    const { minMatched } = this.analysis;
+    if (!this.style.mask || !minMatched) {
+      tile.values = tile.raw;
+      return;
+    }
+    const values = tile.raw.slice();
+    for (let i = 0; i < values.length; i++) if (values[i] > 0 && tile.matched[i] < minMatched) values[i] = MASKED;
+    tile.values = values;
+  }
+
   async fetchTile() {
     const analysis = this.analysis;
-    // An overview with one cell per spectrum is already exact.
-    if (!analysis || !this.count || this.fetching || this.span > TILE_SPAN || analysis.size >= analysis.n || this.tileCovers()) return;
+    // An overview with one cell per spectrum is already exact, except that it
+    // cannot tell masked pairs from zero.
+    if (!analysis || !this.count || this.fetching || this.span > TILE_SPAN || this.tileCovers()
+      || (analysis.size >= analysis.n && !(this.style.mask && analysis.minMatched > 0))) return;
     const visible = this.visible;
     const range = (start, pad) => {
       const from = Math.max(0, Math.floor(start - pad));
@@ -286,7 +447,8 @@ export class HeatmapView {
             }
           }
         }
-        this.tile = { row: rows.from, col: cols.from, width: cols.length, height: rows.length, values, matched };
+        this.tile = { row: rows.from, col: cols.from, width: cols.length, height: rows.length, raw: values, matched };
+        this.applyMask(this.tile);
         this.redraw();
       }
     } catch (error) {
@@ -302,25 +464,22 @@ export class HeatmapView {
     if (!this.tileCovers()) this.fetchTile();
   }
 
-  computeLayout(width, maxSide) {
-    const narrow = width < 560;
+  computeLayout(width, height) {
+    const narrow = width < 480;
     const labels = narrow ? 54 : 70;
-    const trace = narrow ? 32 : 56;
+    const trace = !this.style.trace ? 0 : narrow ? 32 : 56;
     const bar = narrow ? 0 : 72;
-    const gap = 4;
-    const side = Math.max(120, Math.floor(Math.min(width - labels - trace - gap - bar - 10, maxSide)));
+    const gap = trace ? 4 : 0;
+    const top = trace + gap + 18;
+    const bottom = 42 + (narrow ? 44 : 0);
+    const side = Math.max(MIN_SIDE, Math.floor(Math.min(width - labels - trace - gap - bar - 10, height - top - bottom)));
     const x = labels + trace + gap;
-    const y = trace + gap + 6;
-    return {
-      narrow, trace, gap, side, x, y,
-      width: x + side + bar + 10,
-      height: y + side + 42 + (narrow ? 44 : 0),
-    };
+    return { narrow, trace, gap, side, x, y: top, width: x + side + bar + 10, height: top + side + bottom };
   }
 
   draw() {
-    if (!this.analysis || !this.figure.clientWidth) return;
-    this.layout = this.computeLayout(this.figure.clientWidth, Math.max(280, window.innerHeight - 220));
+    if (!this.analysis || !this.words || !this.figure.clientWidth) return;
+    this.layout = this.computeLayout(this.figure.clientWidth, this.figure.clientHeight);
     const { width, height } = this.layout;
     for (const canvas of [this.base, this.overlay]) {
       canvas.style.width = `${width}px`;
@@ -330,6 +489,7 @@ export class HeatmapView {
     const dpr = window.devicePixelRatio || 1;
     this.drawFigure(sizeCanvas(this.base, width, height, dpr), this.layout, this.pal, dpr);
     this.drawOverlay();
+    this.onDraw(Boolean(this.count) && (this.crowded() || (this.analysis.size < this.analysis.n && !this.tileCovers())));
   }
 
   drawFigure(context, layout, pal, dpr) {
@@ -358,7 +518,11 @@ export class HeatmapView {
       sy = this.y0 * scale;
       span = this.span * scale;
     }
-    const part = renderWindow(this.scratch, source, sx, sy, span, Math.round(side * dpr), this.words);
+    const part = renderWindow(this.scratch, source, sx, sy, span, Math.round(side * dpr), this.painter());
+    if (this.hides()) {
+      context.fillStyle = this.hiddenFill(context, layout);
+      context.fillRect(x, y, side, side);
+    }
     context.imageSmoothingEnabled = false;
     context.drawImage(this.scratch, part.dx, part.dy, part.extent, part.extent, x, y, side, side);
     context.imageSmoothingEnabled = true;
@@ -366,7 +530,7 @@ export class HeatmapView {
     context.lineWidth = 1;
     context.strokeRect(x - 0.5, y - 0.5, side + 1, side + 1);
 
-    this.drawTraces(context, layout, pal, dpr);
+    if (this.series) this.drawTraces(context, layout, pal, dpr);
     this.drawAxes(context, layout, pal);
     this.drawColorBar(context, layout, pal);
   }
@@ -411,27 +575,38 @@ export class HeatmapView {
     context.fillStyle = pal.muted;
     context.textAlign = 'right';
     context.textBaseline = 'top';
-    context.fillText(this.trace.toUpperCase(), x - gap - 4, 4);
-    if (max && !layout.narrow) context.fillText(`max ${max.toExponential(1)}`, x - gap - 4, 18);
+    context.fillText(this.style.trace.toUpperCase(), x - gap - 4, y - trace - gap);
+    if (max && !layout.narrow) context.fillText(`max ${max.toExponential(1)}`, x - gap - 4, y - trace - gap + 14);
+  }
+
+  /** The axis content in effect: 'auto' follows the order. */
+  axisKind() {
+    const { labels } = this.style;
+    const { order, level } = this.analysis;
+    if (labels !== 'auto' && !(labels === 'precursor' && level === 1)) return labels;
+    return { run: 'rt', precursor: 'precursor', cluster: 'number' }[order];
   }
 
   tickLabel(view) {
     const display = this.visible[view];
     const index = this.analysis.permutation[display];
-    if (this.analysis.order === 'run') return this.info.rt[index].toFixed(2);
-    if (this.analysis.order === 'precursor') {
-      const mz = this.info.precursorMz[index];
-      return mz > 0 ? mz.toFixed(this.span < 50 ? 3 : 1) : '?';
+    switch (this.axisKind()) {
+      case 'rt': return this.info.rt[index].toFixed(2);
+      case 'scan': return this.info.labels[index];
+      case 'precursor': {
+        const mz = this.info.precursorMz[index];
+        return mz > 0 ? mz.toFixed(this.span < 50 ? 3 : 1) : '?';
+      }
+      default: return String(display + 1);
     }
-    return String(display + 1);
   }
 
   axisTitle() {
-    return {
-      run: 'Retention time (min), run order',
-      precursor: 'Precursor m/z, sorted by precursor',
-      cluster: 'Spectrum number, cluster order',
-    }[this.analysis.order];
+    const content = {
+      rt: 'Retention time (min)', scan: 'Scan', precursor: 'Precursor m/z', number: 'Spectrum number',
+    }[this.axisKind()];
+    const order = { run: 'run order', precursor: 'sorted by precursor m/z', cluster: 'cluster order' }[this.analysis.order];
+    return `${content}, ${order}`;
   }
 
   drawAxes(context, layout, pal) {
@@ -476,10 +651,11 @@ export class HeatmapView {
 
   drawColorBar(context, layout, pal) {
     const { x, y, side, narrow } = layout;
+    const { min, max, reverse } = this.style;
     const left = narrow ? x : x + side + 14;
     const top = narrow ? y + side + 48 : y;
     for (let i = 0; i < 256; i++) {
-      context.fillStyle = lutColor(this.lut, i / 255);
+      context.fillStyle = lutColor(this.lut, (reverse ? 255 - i : i) / 255);
       if (narrow) context.fillRect(left + (i * side) / 256, top, side / 256 + 0.5, 12);
       else context.fillRect(left, top + side - ((i + 1) * side) / 256, 14, side / 256 + 0.5);
     }
@@ -490,13 +666,25 @@ export class HeatmapView {
     context.textBaseline = narrow ? 'top' : 'middle';
     for (let i = 0; i <= 5; i++) {
       const t = i / 5;
-      if (narrow) context.fillText(t.toFixed(1), left + t * side, top + 15);
-      else context.fillText(t.toFixed(1), left + 18, top + (1 - t) * side);
+      let label = scoreLabel(min + t * (max - min));
+      // The end colours also stand for every score beyond the range.
+      if (i === 0 && min > 0) label = `\u2264 ${label}`;
+      if (i === 5 && max < 1) label = `\u2265 ${label}`;
+      if (narrow) context.fillText(label, left + t * side, top + 15);
+      else context.fillText(label, left + 18, top + (1 - t) * side);
     }
     context.textBaseline = 'alphabetic';
     context.textAlign = narrow ? 'right' : 'left';
     if (narrow) context.fillText('Score', left - 6, top + 10);
-    else context.fillText('Score', left, top - 10);
+    else context.fillText('Score', left, top - 6);
+    if (!narrow && this.hides()) {
+      context.fillStyle = this.hiddenFill(context, layout);
+      context.fillRect(left, top + side + 10, 14, 12);
+      context.strokeRect(left, top + side + 10, 14, 12);
+      context.fillStyle = pal.fg;
+      context.textBaseline = 'middle';
+      context.fillText('hidden', left + 18, top + side + 16);
+    }
   }
 
   inPlot(at) {
@@ -515,12 +703,6 @@ export class HeatmapView {
   /** More than one spectrum per pixel: a point no longer names one pair. */
   crowded() {
     return this.span > this.layout.side;
-  }
-
-  describe(display) {
-    const i = this.analysis.permutation[display];
-    const precursor = this.analysis.level === 2 ? `, precursor ${formatPrecursor(this.info.precursorMz[i])}` : '';
-    return `scan ${this.info.labels[i]} (${this.info.rt[i].toFixed(2)} min${precursor})`;
   }
 
   hover(at) {
@@ -544,15 +726,14 @@ export class HeatmapView {
     }
     const row = this.visible[y];
     const col = this.visible[x];
-    const names = `${this.describe(row)} vs ${this.describe(col)}`;
-    const show = (score, matched) => write(`${names}: score ${score.toFixed(3)}, ${matched} matched peaks`);
+    const show = (score, matched) => write(pairText(analysis, this.info, row, col, { score, matched }));
     const t = this.tile;
     if (t && x >= t.col && x < t.col + t.width && y >= t.row && y < t.row + t.height) {
       const k = (y - t.row) * t.width + (x - t.col);
-      show(t.values[k], t.matched[k]);
+      show(t.raw[k], t.matched[k]);
       return;
     }
-    write(names);
+    write(pairText(analysis, this.info, row, col));
     this.hoverTimer = setTimeout(async () => {
       try {
         const exact = await this.engine.tile(analysis, { row, col, rows: 1, cols: 1 });
@@ -566,7 +747,7 @@ export class HeatmapView {
 
   pick(at) {
     if (this.crowded()) this.zoomAt(8, at);
-    else this.onPair(this.visible[Math.floor(at.y)], this.visible[Math.floor(at.x)]);
+    else this.onPick(this.visible[Math.floor(at.y)], this.visible[Math.floor(at.x)]);
   }
 
   key(event) {
@@ -608,28 +789,53 @@ export class HeatmapView {
     if (!this.analysis || !this.layout) return;
     const { x, y, side, trace, gap, width, height } = this.layout;
     const context = sizeCanvas(this.overlay, width, height);
-    context.strokeStyle = this.pal.fg;
-    context.lineWidth = 1;
+    const size = side / this.span;
+    /** Centre of a view cell, or null outside the window. */
+    const centre = (cx, cy) => {
+      const midX = x + (cx + 0.5 - this.x0) * size;
+      const midY = y + (cy + 0.5 - this.y0) * size;
+      return midX >= x && midX <= x + side && midY >= y && midY <= y + side ? { midX, midY } : null;
+    };
+    const box = ({ midX, midY }, outer, inner) => {
+      const edge = Math.max(size, 6);
+      context.strokeStyle = outer;
+      context.lineWidth = 3;
+      context.strokeRect(midX - edge / 2, midY - edge / 2, edge, edge);
+      context.strokeStyle = inner;
+      context.lineWidth = 1;
+      context.strokeRect(midX - edge / 2, midY - edge / 2, edge, edge);
+    };
+    const lines = ({ midX, midY }, color) => {
+      context.strokeStyle = color;
+      context.lineWidth = 1;
+      context.beginPath();
+      // With the crosshair off, the guides stop at the plot.
+      context.moveTo(midX, y - gap - trace);
+      context.lineTo(midX, this.style.crosshair ? y + side : y);
+      context.moveTo(x - gap - trace, midY);
+      context.lineTo(this.style.crosshair ? x + side : x, midY);
+      context.stroke();
+    };
+
+    if (this.selected && this.count) {
+      const row = this.viewOf(this.selected.a);
+      const col = this.viewOf(this.selected.b);
+      if (row >= 0 && col >= 0) {
+        const main = centre(col, row);
+        if (main) {
+          lines(main, this.pal.accent);
+          box(main, this.pal.accent, '#fff');
+        }
+        const mirrored = row !== col && centre(row, col);
+        if (mirrored) box(mirrored, this.pal.accent, '#fff');
+      }
+    }
     const cell = this.keyboard ? this.cursor : this.pointer;
     if (cell && this.count) {
-      const size = side / this.span;
-      const midX = x + (cell.x + 0.5 - this.x0) * size;
-      const midY = y + (cell.y + 0.5 - this.y0) * size;
-      if (midX >= x && midX <= x + side && midY >= y && midY <= y + side) {
-        // Guides stop at the plot so the cell under the pointer stays readable.
-        context.beginPath();
-        context.moveTo(midX, y - gap - trace);
-        context.lineTo(midX, y);
-        context.moveTo(x - gap - trace, midY);
-        context.lineTo(x, midY);
-        context.stroke();
-        const box = Math.max(size, 6);
-        context.strokeStyle = '#000';
-        context.lineWidth = 3;
-        context.strokeRect(midX - box / 2, midY - box / 2, box, box);
-        context.strokeStyle = '#fff';
-        context.lineWidth = 1;
-        context.strokeRect(midX - box / 2, midY - box / 2, box, box);
+      const at = centre(cell.x, cell.y);
+      if (at) {
+        lines(at, this.pal.fg);
+        box(at, '#000', '#fff');
       }
     }
     if (this.selection) {
@@ -644,7 +850,7 @@ export class HeatmapView {
 
   /** The current window as a standalone figure with title, axes and colour bar. */
   exportCanvas(title, subtitle) {
-    const layout = this.computeLayout(1000, 800);
+    const layout = this.computeLayout(1000, 920);
     const header = 48;
     const scale = 2;
     const canvas = document.createElement('canvas');
@@ -663,14 +869,18 @@ export class HeatmapView {
     return canvas;
   }
 
-  /** Plain description of the shown part, for figure captions. */
+  /** Plain description of the shown part and filters, for figure captions. */
   windowDescription() {
-    const hidden = this.analysis.n - this.count;
+    const { n, size, minMatched } = this.analysis;
+    const hidden = n - this.count;
     const extent = (start) => `${formatCount(Math.floor(start) + 1)}\u2013${formatCount(Math.ceil(start + this.span))}`;
-    const part = this.span < this.count
+    const parts = [this.span < this.count
       ? `columns ${extent(this.x0)}, rows ${extent(this.y0)} of ${formatCount(this.count)} spectra`
-      : `${formatCount(this.count)} spectra`;
-    const pooled = !this.tileCovers() && this.analysis.size < this.analysis.n ? '; cells show the highest pooled score' : '';
-    return `${part}${hidden ? `; ${formatCount(hidden)} promiscuous spectra hidden` : ''}${pooled}`;
+      : `${formatCount(this.count)} spectra`];
+    if (hidden) parts.push(`${formatCount(hidden)} promiscuous spectra hidden`);
+    if (minMatched) parts.push(`pairs with fewer than ${formatCount(minMatched)} matched peaks ${this.style.mask ? 'hidden or ' : ''}count as 0`);
+    if (this.style.floor > 0) parts.push(`scores above 0 and below ${this.style.floor.toFixed(2)} hidden`);
+    if (!this.tileCovers() && size < n) parts.push('cells show the highest pooled score');
+    return parts.join('; ');
   }
 }

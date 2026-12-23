@@ -9,23 +9,65 @@
   <title>PASS: Pairwise Analyzer for Spectral Similarity</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="css/app.css">
+  <link rel="stylesheet" href="css/compare.css">
+  <link rel="stylesheet" href="css/network.css">
+  <link rel="stylesheet" href="css/library.css">
+  <link rel="stylesheet" href="css/features.css">
   <script type="module" src="js/app.js"></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
   <header class="site-header">
     <div class="brand">
-      <img src="favicon.svg" alt="" width="36" height="36">
+      <img src="favicon.svg" alt="" width="32" height="32">
       <div>
         <h1>PASS</h1>
         <p>Pairwise Analyzer for Spectral Similarity</p>
       </div>
     </div>
-    <nav aria-label="Project">
-      <button type="button" id="about-open" class="ghost">Methods &amp; privacy</button>
-      <a href="https://github.com/nathanbrittin/PASS-CLI" rel="noopener noreferrer" target="_blank">GitHub</a>
-    </nav>
+    <div id="run-chip" class="run-chip" hidden>
+      <strong id="run-file"></strong>
+      <span id="run-counts"></span>
+    </div>
+    <div class="header-actions">
+      <button type="button" id="open-another" hidden>Open another</button>
+      <button type="button" id="session-open" disabled title="Restore candidates, review marks and settings saved for a run">Open session</button>
+      <button type="button" id="session-save" disabled title="Save settings, candidates and review marks, without spectra">Save session</button>
+      <input type="file" id="session-file" accept=".json,application/json" hidden>
+      <details id="export-menu" class="menu">
+        <summary>Export</summary>
+        <div class="menu-list">
+          <p class="menu-title">Report</p>
+          <button type="button" data-report disabled>Run report (print or PDF)</button>
+          <p id="export-note" class="help">Compare spectra (Compare tab) to export data and figures.</p>
+          <p class="menu-title">Data</p>
+          <button type="button" data-export="matrix-csv" disabled>Score matrix (CSV)</button>
+          <button type="button" data-export="matrix-tsv" disabled>Score matrix (TSV)</button>
+          <button type="button" data-export="matrix-json" disabled>Score matrix (JSON)</button>
+          <button type="button" data-export="edges-csv" disabled>Network edges (CSV)</button>
+          <button type="button" data-export="graphml" disabled>Network (GraphML)</button>
+          <button type="button" data-export="spectra-csv" disabled>Spectrum table (CSV)</button>
+          <button type="button" data-export="params-json" disabled>Analysis record (JSON)</button>
+          <p class="menu-title">Figures</p>
+          <button type="button" data-figure="heatmap" disabled>Heatmap (PNG)</button>
+          <button type="button" data-figure="network" disabled>Network (PNG)</button>
+        </div>
+      </details>
+      <nav aria-label="Project">
+        <button type="button" id="about-open" class="ghost">Methods</button>
+        <a href="https://github.com/nathanbrittin/PASS-CLI" rel="noopener noreferrer" target="_blank">GitHub</a>
+      </nav>
+    </div>
   </header>
+
+  <div id="app-tabs" class="tabs app-tabs" role="tablist" aria-label="Analysis steps">
+    <button type="button" role="tab" id="tab-data" aria-controls="panel-data" aria-selected="true">Data</button>
+    <button type="button" role="tab" id="tab-explore" aria-controls="panel-explore" aria-selected="false" tabindex="-1">Explore <span class="tab-why"></span></button>
+    <button type="button" role="tab" id="tab-annotate" aria-controls="panel-annotate" aria-selected="false" tabindex="-1">Annotate <span class="tab-why"></span></button>
+    <button type="button" role="tab" id="tab-features" aria-controls="panel-features" aria-selected="false" tabindex="-1">Features <span class="tab-why"></span></button>
+    <button type="button" role="tab" id="tab-compare" aria-controls="panel-compare" aria-selected="false" tabindex="-1">Compare <span class="tab-why"></span></button>
+    <button type="button" role="tab" id="tab-network" aria-controls="panel-network" aria-selected="false" tabindex="-1">Network <span class="tab-why"></span></button>
+  </div>
 
   <main id="main" tabindex="-1">
     <noscript><p class="notice error">PASS needs JavaScript and WebAssembly to run.</p></noscript>
@@ -33,295 +75,179 @@
       <p id="error-text"></p>
       <button type="button" id="error-close" class="ghost">Dismiss</button>
     </div>
+    <p id="settings-stale" class="notice warn" role="status" hidden>
+      Settings or the blank have changed since the file was read.
+      <button type="button" id="reload" class="small">Read the file again</button>
+    </p>
+    <p id="resolution-warning" class="notice warn prominent" role="alert" hidden>
+      <span><strong id="resolution-title"></strong> <span id="resolution-text"></span></span>
+      <button type="button" id="resolution-apply" class="primary small"></button>
+    </p>
+    <p id="session-note" class="notice warn" role="status" hidden>
+      <span id="session-text"></span>
+      <button type="button" id="session-apply" class="small">Apply to this run anyway</button>
+      <button type="button" id="session-discard" class="small">Dismiss</button>
+    </p>
 
-    <section class="card" aria-labelledby="start-title">
-      <h2 id="start-title">Open an LC-MS run</h2>
-      <p class="lede">Browse spectra and ion chromatograms, search a spectral library, and compare every spectrum with every other: heatmap, mirror plots, molecular network and text exports.</p>
-      <label id="drop-zone" class="drop-zone">
-        <input type="file" id="file" class="sr-only" accept=".mzml,.mzML,.gz">
-        <span class="drop-title">Drop an .mzML or .mzML.gz file here</span>
-        <span class="drop-sub">or click to choose a file</span>
-        <span id="file-name" class="drop-file"></span>
-      </label>
-      <div class="start-row">
-        <div class="field">
-          <label for="blank">Blank run (optional)</label>
-          <input type="file" id="blank" accept=".mzml,.mzML,.gz" aria-describedby="blank-help">
-          <span id="blank-help" class="help">Removes MS1 ions that are also present in this blank.</span>
-          <button type="button" id="blank-clear" class="ghost small" hidden>Remove blank</button>
+    <section id="panel-data" class="tab-panel" role="tabpanel" aria-labelledby="tab-data">
+      <div id="open-card" class="card">
+        <div class="card-head">
+          <h2>Open an LC-MS run</h2>
+          <button type="button" id="open-cancel" class="ghost small" hidden>Back to the loaded run</button>
         </div>
-        <div class="start-actions">
-          <button type="button" id="load" class="primary" disabled>Load file</button>
-          <button type="button" id="example" disabled>Try an example</button>
-        </div>
-      </div>
-      <p id="file-note" class="notice warn" role="status" hidden></p>
-      <details>
-        <summary>Have a vendor (.raw, .d, .wiff, .lcd) or mzXML file?</summary>
-        <p>Convert it to mzML with <a href="https://proteowizard.sourceforge.io/" rel="noopener noreferrer" target="_blank">ProteoWizard msconvert</a>, using the vendor's peak picking:</p>
-        <pre class="cite">msconvert input.raw --mzML --filter "peakPicking vendor msLevel=1-"</pre>
-      </details>
-      <p class="privacy"><strong>Your files stay on this computer.</strong> They are read and analysed inside your browser; files and their names are never uploaded.</p>
-    </section>
-
-    <section class="card" aria-labelledby="settings-title">
-      <div class="card-head">
-        <h2 id="settings-title">Settings</h2>
-        <button type="button" id="settings-reset" class="ghost small">Reset to defaults</button>
-      </div>
-      <p id="settings-stale" class="notice warn" hidden>
-        Settings have changed since the file was read.
-        <button type="button" id="reload" class="small">Read the file again</button>
-      </p>
-      <form id="settings" novalidate>
-        <div id="settings-basic"></div>
-        <details id="settings-advanced">
-          <summary>Advanced settings</summary>
-          <div id="settings-more"></div>
-        </details>
-      </form>
-    </section>
-
-    <section id="summary" class="card" aria-labelledby="summary-title" hidden>
-      <h2 id="summary-title" tabindex="-1">Loaded run</h2>
-      <p id="summary-file" class="lede"></p>
-      <p id="profile-note" class="notice warn" hidden>This run contains profile data. PASS centroids it before comparing spectra (unless turned off in Advanced settings); the explorer shows the profile as recorded. Vendor peak picking in msconvert gives better centroids.</p>
-      <div id="summary-levels" class="level-cards"></div>
-      <details id="warnings" class="notice warn" hidden>
-        <summary id="warnings-title"></summary>
-        <ul id="warnings-list"></ul>
-      </details>
-      <form id="run-form" class="toolbar">
-        <div class="field">
-          <label for="level">MS level</label>
-          <select id="level"></select>
-        </div>
-        <div class="field">
-          <label for="metric">Similarity metric</label>
-          <select id="metric"></select>
-        </div>
-        <div class="field">
-          <label for="order">Spectrum order</label>
-          <select id="order" aria-describedby="order-help">
-            <option value="run">Run order (retention time)</option>
-            <option value="precursor">Precursor m/z</option>
-            <option value="cluster">Hierarchical clustering</option>
-          </select>
-        </div>
-        <button type="submit" id="run" class="primary">Compare spectra</button>
-      </form>
-      <p id="order-help" class="help"></p>
-    </section>
-
-    <section id="results" class="card" aria-labelledby="results-title" hidden>
-      <div class="card-head">
-        <div>
-          <h2 id="results-title" tabindex="-1">Results</h2>
-          <p id="results-caption" class="help"></p>
-        </div>
-        <div class="results-tools">
-          <div class="field inline">
-            <label for="colormap">Colours</label>
-            <select id="colormap"></select>
-          </div>
-          <details id="export-menu" class="menu">
-            <summary>Export</summary>
-            <div class="menu-list">
-              <p class="menu-title">Data</p>
-              <button type="button" data-export="matrix-csv">Score matrix (CSV)</button>
-              <button type="button" data-export="matrix-tsv">Score matrix (TSV)</button>
-              <button type="button" data-export="matrix-json">Score matrix (JSON)</button>
-              <button type="button" data-export="edges-csv">Network edges (CSV)</button>
-              <button type="button" data-export="graphml">Network (GraphML)</button>
-              <button type="button" data-export="spectra-csv">Spectrum table (CSV)</button>
-              <button type="button" data-export="params-json">Analysis record (JSON)</button>
-              <p class="menu-title">Figures</p>
-              <button type="button" data-figure="heatmap">Heatmap (PNG)</button>
-              <button type="button" data-figure="network">Network (PNG)</button>
-            </div>
-          </details>
-        </div>
-      </div>
-
-      <div id="result-tabs" class="tabs" role="tablist" aria-label="Result views">
-        <button type="button" role="tab" id="tab-heatmap" aria-controls="panel-heatmap" aria-selected="true">Heatmap</button>
-        <button type="button" role="tab" id="tab-network" aria-controls="panel-network" aria-selected="false" tabindex="-1">Network</button>
-        <button type="button" role="tab" id="tab-histogram" aria-controls="panel-histogram" aria-selected="false" tabindex="-1">Score histogram</button>
-      </div>
-      <div id="panel-heatmap" role="tabpanel" aria-labelledby="tab-heatmap">
-        <div class="toolbar">
-          <div class="field inline">
-            <label for="trace">Trace</label>
-            <select id="trace">
-              <option value="tic">Total ion current (TIC)</option>
-              <option value="bpi">Base peak intensity (BPI)</option>
-            </select>
-          </div>
-          <label class="check"><input type="checkbox" id="hide"> Hide promiscuous spectra</label>
-          <div class="field inline">
-            <label for="hide-max">with more than</label>
-            <input type="number" id="hide-max" min="0" step="1" aria-label="Hide spectra with more than this many similar partners" aria-describedby="hide-info">
-            <span>similar partners</span>
-          </div>
-          <div class="button-group" role="group" aria-label="Heatmap zoom">
-            <button type="button" id="zoom-in" aria-label="Zoom in">+</button>
-            <button type="button" id="zoom-out" aria-label="Zoom out">&minus;</button>
-            <button type="button" id="zoom-reset">Reset view</button>
-          </div>
-        </div>
-        <p id="hide-info" class="help" aria-live="polite"></p>
-        <div id="heatmap-figure" class="figure">
-          <div class="canvas-stack">
-            <canvas id="heatmap-base"></canvas>
-            <canvas id="heatmap-overlay" tabindex="0" role="application" aria-label="Similarity heatmap" aria-describedby="heatmap-help"></canvas>
-          </div>
-        </div>
-        <p id="heatmap-readout" class="readout">Point at a cell to read its score.</p>
-        <p id="heatmap-help" class="help">Scroll or pinch to zoom, drag to pan, Shift-drag to zoom to a box, click a cell for its mirror plot. Keyboard: arrow keys move the cursor (Shift moves faster), + and &minus; zoom, 0 resets, Enter opens the mirror plot.</p>
-        <p id="heatmap-live" class="sr-only" aria-live="polite"></p>
-      </div>
-
-      <div id="panel-network" role="tabpanel" aria-labelledby="tab-network" hidden>
-        <form id="network-form" class="toolbar" novalidate>
+        <p class="lede">Browse spectra and ion chromatograms, label spectra with a library, and compare every spectrum with every other: heatmap, mirror plots, molecular network and text exports.</p>
+        <label id="drop-zone" class="drop-zone">
+          <input type="file" id="file" class="sr-only" accept=".mzml,.mzML,.gz">
+          <span class="drop-title">Drop an .mzML or .mzML.gz file here</span>
+          <span class="drop-sub">or click to choose a file</span>
+          <span id="file-name" class="drop-file"></span>
+        </label>
+        <div class="start-row">
           <div class="field">
-            <label for="net-score">Minimum score</label>
-            <input type="number" id="net-score" min="0" max="1" step="0.01">
+            <label for="blank">Blank run (optional)</label>
+            <input type="file" id="blank" accept=".mzml,.mzML,.gz" aria-describedby="blank-help">
+            <span id="blank-help" class="help">Removes MS1 ions that are also present in this blank.</span>
+            <button type="button" id="blank-clear" class="ghost small" hidden>Remove blank</button>
           </div>
-          <div class="field">
-            <label for="net-matched">Minimum matched peaks</label>
-            <input type="number" id="net-matched" min="0" step="1">
+          <div class="start-actions">
+            <button type="button" id="load" class="primary" disabled>Load file</button>
+            <button type="button" id="example" disabled>Try an example</button>
           </div>
-          <div class="field">
-            <label for="net-topk">Top K neighbours</label>
-            <input type="number" id="net-topk" min="1" step="1">
-          </div>
-          <div class="field">
-            <label for="net-component">Largest cluster (0 = no limit)</label>
-            <input type="number" id="net-component" min="0" step="1">
-          </div>
-          <div class="button-group" role="group" aria-label="Network zoom">
-            <button type="button" id="net-zoom-in" aria-label="Zoom in">+</button>
-            <button type="button" id="net-zoom-out" aria-label="Zoom out">&minus;</button>
-            <button type="button" id="net-fit">Fit</button>
-          </div>
-        </form>
-        <p id="network-status" class="help" aria-live="polite"></p>
-        <div class="network-layout">
-          <div class="network-stage">
-            <canvas id="network-canvas" tabindex="0" role="application" aria-label="Molecular network" aria-describedby="network-help"></canvas>
-          </div>
-          <aside id="network-details" class="details-pane" aria-label="Selected spectrum" aria-live="polite"></aside>
         </div>
-        <div id="network-legend" class="legend">
-          <span>Node colour: retention time</span>
-          <span id="legend-low"></span>
-          <canvas id="legend-bar" width="256" height="1" aria-hidden="true"></canvas>
-          <span id="legend-high"></span>
-          <span>Thicker, darker edges have higher scores.</span>
-        </div>
-        <p id="network-readout" class="readout">Point at a node or edge for details.</p>
-        <p id="network-help" class="help">Scroll or pinch to zoom, drag to pan, click a node to list its neighbours or an edge for its mirror plot. Keyboard: arrow keys pan, + and &minus; zoom, 0 fits. The edge list below gives keyboard access to every comparison.</p>
-        <details id="edge-list">
-          <summary>Edge list</summary>
-          <div class="table-scroll">
-            <table>
-              <caption id="edge-caption" class="help"></caption>
-              <thead><tr><th scope="col">Scan A</th><th scope="col">Scan B</th><th scope="col">Score</th><th scope="col">Matched</th><th scope="col"><span class="sr-only">Action</span></th></tr></thead>
-              <tbody id="edge-rows"></tbody>
-            </table>
-          </div>
-        </details>
-      </div>
-
-      <div id="panel-histogram" role="tabpanel" aria-labelledby="tab-histogram" hidden>
-        <div class="toolbar">
-          <label class="check"><input type="checkbox" id="hist-log" checked> Logarithmic counts</label>
-        </div>
-        <div class="figure">
-          <canvas id="histogram-canvas" role="img" aria-label="Histogram of pair scores"></canvas>
-        </div>
-        <p id="histogram-readout" class="readout">Scores of all distinct spectrum pairs, in 50 equal bins.</p>
+        <p id="file-note" class="notice warn" role="status" hidden></p>
         <details>
-          <summary>Table of bins</summary>
-          <div class="table-scroll">
-            <table>
-              <thead><tr><th scope="col">Score range</th><th scope="col">Pairs</th></tr></thead>
-              <tbody id="histogram-rows"></tbody>
-            </table>
-          </div>
+          <summary>Have a vendor (.raw, .d, .wiff, .lcd) or mzXML file?</summary>
+          <p>Convert it to mzML with <a href="https://proteowizard.sourceforge.io/" rel="noopener noreferrer" target="_blank">ProteoWizard msconvert</a>, using the vendor's peak picking:</p>
+          <pre class="cite">msconvert input.raw --mzML --filter "peakPicking vendor msLevel=1-"</pre>
         </details>
+        <p class="privacy"><strong>Your files stay on this computer.</strong> They are read and analysed inside your browser; files and their names are never uploaded.</p>
       </div>
+
+      <div id="overview" hidden>
+        <h2 id="summary-title" tabindex="-1">Run overview</h2>
+        <p id="summary-file" class="lede"></p>
+        <p id="profile-note" class="notice warn" hidden>This run contains profile data. PASS centroids it before comparing spectra (unless turned off in Advanced settings); the explorer shows the profile as recorded. Vendor peak picking in msconvert gives better centroids.</p>
+        <details id="warnings" class="notice warn" hidden>
+          <summary id="warnings-title"></summary>
+          <ul id="warnings-list"></ul>
+        </details>
+        <div id="summary-levels" class="level-cards"></div>
+        <div id="tic-card" class="card">
+          <h3>Total ion current</h3>
+          <canvas id="tic-canvas" class="plot" tabindex="0" role="application" aria-label="Total ion current of the MS1 spectra"></canvas>
+          <p id="tic-readout" class="readout">Click the trace to open that MS1 spectrum in Explore.</p>
+          <p id="tic-live" class="sr-only" aria-live="polite"></p>
+        </div>
+        <div class="card">
+          <h3>Next steps</h3>
+          <div class="next-steps">
+            <button type="button" data-goto="explore">Explore spectra, ion chromatograms and fragments</button>
+            <button type="button" data-goto="annotate">Label MS2 spectra with a spectral library</button>
+            <button type="button" data-goto="compare">Compare all spectra with each other</button>
+            <button type="button" data-goto="features">Review the feature table</button>
+          </div>
+        </div>
+      </div>
+
+      <details id="settings-card" class="card" open>
+        <summary>Settings</summary>
+        <div class="settings-head">
+          <div class="field">
+            <span id="preset-label" class="field-label">MS2 resolution</span>
+            <div class="button-group presets" role="group" aria-labelledby="preset-label">
+              <button type="button" class="small" data-preset="high" aria-pressed="false">High resolution (0.01 Da / 10 ppm)</button>
+              <button type="button" class="small" data-preset="trap" aria-pressed="false">Ion trap (0.35 Da / 0 ppm)</button>
+            </div>
+          </div>
+          <button type="button" id="settings-reset" class="ghost small">Reset to defaults</button>
+        </div>
+        <form id="settings" novalidate>
+          <div id="settings-basic"></div>
+          <details id="settings-advanced">
+            <summary>Advanced settings</summary>
+            <div id="settings-more"></div>
+          </details>
+        </form>
+      </details>
     </section>
 
-    <section id="explore" class="card" aria-labelledby="explore-title" hidden>
-      <h2 id="explore-title">Explore</h2>
-      <p class="help">Peaks as recorded in the file, before any preprocessing.</p>
+    <section id="panel-explore" class="tab-panel" role="tabpanel" aria-labelledby="tab-explore" hidden>
       <div id="explore-tabs" class="tabs" role="tablist" aria-label="Explore views">
         <button type="button" role="tab" id="tab-viewer" aria-controls="panel-viewer" aria-selected="true">Chromatogram &amp; spectra</button>
-        <button type="button" role="tab" id="tab-scans" aria-controls="panel-scans" aria-selected="false" tabindex="-1">Scans</button>
+        <button type="button" role="tab" id="tab-scans" aria-controls="panel-scans" aria-selected="false" tabindex="-1">Scan table</button>
         <button type="button" role="tab" id="tab-xic" aria-controls="panel-xic" aria-selected="false" tabindex="-1">Ion chromatograms (XIC)</button>
-        <button type="button" role="tab" id="tab-library" aria-controls="panel-library" aria-selected="false" tabindex="-1">Library search</button>
+        <button type="button" role="tab" id="tab-find" aria-controls="panel-find" aria-selected="false" tabindex="-1">Find fragments / losses</button>
       </div>
 
-      <div id="panel-viewer" role="tabpanel" aria-labelledby="tab-viewer">
-        <div class="toolbar">
-          <div class="field inline">
-            <label for="chrom-trace">Chromatogram</label>
-            <select id="chrom-trace">
-              <option value="tic">Total ion current (TIC)</option>
-              <option value="bpc">Base peak (BPC)</option>
-            </select>
-          </div>
-          <div class="field inline" id="chrom-polarity-field" hidden>
-            <label for="chrom-polarity">Polarity</label>
-            <select id="chrom-polarity">
-              <option value="1">Positive</option>
-              <option value="-1">Negative</option>
-              <option value="0">All</option>
-            </select>
-          </div>
-          <div class="button-group" role="group" aria-label="Chromatogram zoom">
-            <button type="button" id="chrom-zoom-in" aria-label="Zoom in">+</button>
-            <button type="button" id="chrom-zoom-out" aria-label="Zoom out">&minus;</button>
-            <button type="button" id="chrom-zoom-reset">Reset view</button>
-          </div>
-          <div class="button-group" role="group" aria-label="Save chromatogram">
-            <button type="button" id="chrom-csv">CSV</button>
-            <button type="button" id="chrom-svg">SVG</button>
-          </div>
-        </div>
-        <p id="chrom-empty" class="help" hidden>This run has no MS1 spectra to draw a chromatogram from. Open spectra from the Scans tab.</p>
-        <canvas id="chrom-canvas" class="plot" tabindex="0" role="application" aria-label="Chromatogram of the MS1 spectra" aria-describedby="chrom-help"></canvas>
-        <p id="chrom-readout" class="readout">Click the trace to open that MS1 spectrum.</p>
-        <p id="chrom-help" class="help">Scroll or pinch to zoom, drag to pan, Shift-drag to zoom to a range. Keyboard: left and right arrows move between scans (Shift moves faster), + and &minus; zoom, 0 resets, Enter opens the spectrum.</p>
-        <p id="chrom-live" class="sr-only" aria-live="polite"></p>
-
-        <div class="viewer-layout">
-          <nav aria-label="MS1 scan and its MS2 spectra">
-            <ul id="scan-list" class="scan-list"></ul>
-          </nav>
-          <div class="viewer-stage">
-            <h3 id="spectrum-title" aria-live="polite"></h3>
-            <div class="toolbar">
-              <div class="button-group" role="group" aria-label="Spectrum zoom">
-                <button type="button" id="spec-zoom-in" aria-label="Zoom in">+</button>
-                <button type="button" id="spec-zoom-out" aria-label="Zoom out">&minus;</button>
-                <button type="button" id="spec-zoom-reset">Reset view</button>
+      <div id="panel-viewer" class="sub-panel" role="tabpanel" aria-labelledby="tab-viewer">
+        <div class="workbench viewer">
+          <aside class="sidebar" aria-label="MS1 scan and its MS2 spectra">
+            <button type="button" class="sidebar-toggle small" aria-expanded="true">Hide panel</button>
+            <details class="sidebar-section" open>
+              <summary>Scans at this time</summary>
+              <ul id="scan-list" class="scan-list"></ul>
+            </details>
+          </aside>
+          <div class="workarea">
+            <div class="plot-block chrom-block">
+              <div class="toolbar">
+                <div class="field inline">
+                  <label for="chrom-trace">Chromatogram</label>
+                  <select id="chrom-trace">
+                    <option value="tic">Total ion current (TIC)</option>
+                    <option value="bpc">Base peak (BPC)</option>
+                  </select>
+                </div>
+                <div class="field inline" id="chrom-polarity-field" hidden>
+                  <label for="chrom-polarity">Polarity</label>
+                  <select id="chrom-polarity">
+                    <option value="1">Positive</option>
+                    <option value="-1">Negative</option>
+                    <option value="0">All</option>
+                  </select>
+                </div>
+                <div class="button-group" role="group" aria-label="Chromatogram zoom">
+                  <button type="button" id="chrom-zoom-in" class="small" aria-label="Zoom in">+</button>
+                  <button type="button" id="chrom-zoom-out" class="small" aria-label="Zoom out">&minus;</button>
+                  <button type="button" id="chrom-zoom-reset" class="small">Reset view</button>
+                </div>
+                <div class="button-group" role="group" aria-label="Save chromatogram">
+                  <button type="button" id="chrom-csv" class="small">CSV</button>
+                  <button type="button" id="chrom-svg" class="small">SVG</button>
+                </div>
               </div>
-              <div class="button-group" role="group" aria-label="Save spectrum">
-                <button type="button" id="spec-csv">CSV</button>
-                <button type="button" id="spec-svg">SVG</button>
-              </div>
+              <p id="chrom-empty" class="help" hidden>This run has no MS1 spectra to draw a chromatogram from. Open spectra from the Scan table.</p>
+              <canvas id="chrom-canvas" class="plot" tabindex="0" role="application" aria-label="Chromatogram of the MS1 spectra" aria-describedby="chrom-help"></canvas>
+              <p id="chrom-readout" class="readout">Click the trace to open that MS1 spectrum.</p>
+              <p id="chrom-live" class="sr-only" aria-live="polite"></p>
             </div>
-            <canvas id="spec-canvas" class="plot" tabindex="0" role="application" aria-label="Spectrum" aria-describedby="spec-help"></canvas>
-            <p id="spec-readout" class="readout">Point at a peak to read its m/z and intensity.</p>
-            <p id="spec-help" class="help">Zoom and pan as in the chromatogram. Keyboard: left and right arrows move between peaks, + and &minus; zoom, 0 resets.</p>
-            <p id="spec-live" class="sr-only" aria-live="polite"></p>
+
+            <div class="plot-block spec-block">
+              <h3 id="spectrum-title" aria-live="polite"></h3>
+              <p id="spectrum-candidate" class="candidate" hidden></p>
+              <div class="toolbar">
+                <div class="button-group" role="group" aria-label="Spectrum zoom">
+                  <button type="button" id="spec-zoom-in" class="small" aria-label="Zoom in">+</button>
+                  <button type="button" id="spec-zoom-out" class="small" aria-label="Zoom out">&minus;</button>
+                  <button type="button" id="spec-zoom-reset" class="small">Reset view</button>
+                </div>
+                <div class="button-group" role="group" aria-label="Save spectrum">
+                  <button type="button" id="spec-csv" class="small">CSV</button>
+                  <button type="button" id="spec-svg" class="small">SVG</button>
+                </div>
+              </div>
+              <canvas id="spec-canvas" class="plot" tabindex="0" role="application" aria-label="Spectrum" aria-describedby="spec-help"></canvas>
+              <p id="spec-readout" class="readout">Point at a peak to read its m/z and intensity.</p>
+              <p id="spec-live" class="sr-only" aria-live="polite"></p>
+            </div>
+
+            <p id="chrom-help" class="help">Peaks as recorded in the file. Scroll or pinch to zoom, drag to pan, Shift-drag to zoom to a range. Keyboard: left and right arrows move between scans (Shift moves faster), + and &minus; zoom, 0 resets, Enter opens the spectrum.</p>
+            <p id="spec-help" class="sr-only">Zoom and pan as in the chromatogram. Keyboard: left and right arrows move between peaks, + and &minus; zoom, 0 resets.</p>
           </div>
         </div>
       </div>
 
-      <div id="panel-scans" role="tabpanel" aria-labelledby="tab-scans" hidden>
+      <div id="panel-scans" class="sub-panel" role="tabpanel" aria-labelledby="tab-scans" hidden>
         <form id="find-form" class="toolbar" novalidate>
           <div class="field">
             <label for="find-by">Find by</label>
@@ -354,7 +280,7 @@
         <p class="help">Click a row to open its spectrum. Keyboard: Tab to the table, move with the arrow, Page and Home/End keys, open with Enter.</p>
       </div>
 
-      <div id="panel-xic" role="tabpanel" aria-labelledby="tab-xic" hidden>
+      <div id="panel-xic" class="sub-panel" role="tabpanel" aria-labelledby="tab-xic" hidden>
         <form id="xic-form" class="toolbar" novalidate>
           <div class="field grow">
             <label for="xic-mz">m/z values (up to 8)</label>
@@ -396,13 +322,13 @@
         <p id="xic-status" class="help" role="status"></p>
         <div class="toolbar">
           <div class="button-group" role="group" aria-label="Ion chromatogram zoom">
-            <button type="button" id="xic-zoom-in" aria-label="Zoom in">+</button>
-            <button type="button" id="xic-zoom-out" aria-label="Zoom out">&minus;</button>
-            <button type="button" id="xic-zoom-reset">Reset view</button>
+            <button type="button" id="xic-zoom-in" class="small" aria-label="Zoom in">+</button>
+            <button type="button" id="xic-zoom-out" class="small" aria-label="Zoom out">&minus;</button>
+            <button type="button" id="xic-zoom-reset" class="small">Reset view</button>
           </div>
           <div class="button-group" role="group" aria-label="Save ion chromatograms">
-            <button type="button" id="xic-csv">CSV</button>
-            <button type="button" id="xic-svg">SVG</button>
+            <button type="button" id="xic-csv" class="small">CSV</button>
+            <button type="button" id="xic-svg" class="small">SVG</button>
           </div>
         </div>
         <canvas id="xic-canvas" class="plot" tabindex="0" role="application" aria-label="Extracted-ion chromatograms" aria-describedby="xic-help"></canvas>
@@ -412,50 +338,54 @@
         <p id="xic-live" class="sr-only" aria-live="polite"></p>
       </div>
 
-      <div id="panel-library" role="tabpanel" aria-labelledby="tab-library" hidden>
-        <p class="help">Compare the run's MS2 spectra with a spectral library from your computer. The library is read in your browser and is never uploaded. Hits are <strong>candidates</strong> ranked by spectral similarity, not identifications. The current MS2 preprocessing settings are applied to the library and the run alike.</p>
-        <div class="field">
-          <label for="library-file">Spectral library (.msp or .mgf)</label>
-          <input type="file" id="library-file" accept=".msp,.mgf">
-        </div>
-        <p id="library-status" class="help" role="status">No library loaded.</p>
-        <form id="library-form" class="toolbar" novalidate>
-          <div class="field">
-            <label for="library-metric">Metric</label>
-            <select id="library-metric">
-              <option value="cosine">Cosine</option>
-              <option value="entropy">Spectral entropy</option>
-              <option value="modified-cosine">Modified cosine (analog search)</option>
-              <option value="modified-entropy">Modified entropy (analog search)</option>
-            </select>
+      <div id="panel-find" class="sub-panel" role="tabpanel" aria-labelledby="tab-find" hidden>
+        <form id="fragment-form" class="toolbar" novalidate>
+          <div class="field grow">
+            <label for="fragment-mz">Fragment m/z</label>
+            <input type="text" id="fragment-mz" autocomplete="off" placeholder="184.0733">
+          </div>
+          <div class="field grow">
+            <label for="fragment-loss">Neutral losses (Da)</label>
+            <input type="text" id="fragment-loss" autocomplete="off" placeholder="162.0528, 18.0106">
           </div>
           <div class="field">
-            <label for="library-da">Precursor tolerance (Da)</label>
-            <input type="number" id="library-da" min="0" step="any" value="0.01">
+            <label for="fragment-precursor">Precursor m/z (optional)</label>
+            <input type="number" id="fragment-precursor" min="0" step="any">
           </div>
           <div class="field">
-            <label for="library-ppm">Precursor tolerance (ppm)</label>
-            <input type="number" id="library-ppm" min="0" step="any" value="10">
+            <label for="fragment-da">Tolerance (Da)</label>
+            <input type="number" id="fragment-da" min="0" step="any" value="0.01">
           </div>
           <div class="field">
-            <label for="library-score">Minimum score</label>
-            <input type="number" id="library-score" min="0" max="1" step="0.05" value="0.7">
+            <label for="fragment-ppm">Tolerance (ppm)</label>
+            <input type="number" id="fragment-ppm" min="0" step="any" value="10">
           </div>
           <div class="field">
-            <label for="library-matched">Minimum matched peaks</label>
-            <input type="number" id="library-matched" min="0" step="1" value="6">
+            <label for="fragment-relative">Minimum intensity (% of base peak)</label>
+            <input type="number" id="fragment-relative" min="0" max="100" step="any" value="1">
           </div>
-          <div class="field">
-            <label for="library-topk">Candidates per spectrum</label>
-            <input type="number" id="library-topk" min="1" max="50" step="1" value="5">
-          </div>
-          <button type="submit" id="library-search" class="primary" disabled>Search library</button>
-          <button type="button" id="library-csv" disabled>Save candidates as CSV</button>
+          <button type="submit" class="primary">Search MS2</button>
         </form>
-        <p id="library-count" class="help" aria-live="polite"></p>
-        <div id="library-hits"></div>
-        <p class="help">Analog (modified) searches ignore the precursor tolerance. Click a candidate, or move to it with the arrow keys and press Enter, for its mirror plot.</p>
+        <p id="fragment-status" class="help" role="status"></p>
+        <div id="fragment-hits"></div>
+        <p class="help">Lists the MS2 spectra that contain every fragment and every neutral loss (precursor m/z minus the loss) you enter, searching the peaks as recorded. A match shows that the peak is there, not what the compound is. Click a row to open its spectrum.</p>
       </div>
+    </section>
+
+    <section id="panel-annotate" class="tab-panel" role="tabpanel" aria-labelledby="tab-annotate" hidden>
+      <div id="library-view"></div>
+    </section>
+
+    <section id="panel-features" class="tab-panel" role="tabpanel" aria-labelledby="tab-features" hidden>
+      <div id="features-view"></div>
+    </section>
+
+    <section id="panel-compare" class="tab-panel" role="tabpanel" aria-labelledby="tab-compare" hidden>
+      <div id="compare-view"></div>
+    </section>
+
+    <section id="panel-network" class="tab-panel" role="tabpanel" aria-labelledby="tab-network" hidden>
+      <div id="network-view"></div>
     </section>
   </main>
 
@@ -467,27 +397,6 @@
     <span id="progress-percent" aria-hidden="true"></span>
     <button type="button" id="cancel">Cancel</button>
   </div>
-
-  <dialog id="pair-dialog" aria-labelledby="pair-title">
-    <div class="dialog-head">
-      <h2 id="pair-title">Mirror plot</h2>
-      <form method="dialog"><button class="ghost">Close</button></form>
-    </div>
-    <p id="pair-summary" aria-live="polite"></p>
-    <div id="pair-plot" class="pair-plot"></div>
-    <div class="toolbar">
-      <button type="button" id="pair-svg">Save as SVG</button>
-    </div>
-    <details>
-      <summary>Matched peaks</summary>
-      <div class="table-scroll">
-        <table>
-          <thead><tr><th scope="col">m/z (top)</th><th scope="col">m/z (bottom)</th><th scope="col">Difference (Da)</th><th scope="col">Match type</th></tr></thead>
-          <tbody id="pair-rows"></tbody>
-        </table>
-      </div>
-    </details>
-  </dialog>
 
   <dialog id="confirm-dialog" aria-labelledby="confirm-title">
     <h2 id="confirm-title">Large file</h2>
@@ -505,7 +414,7 @@
     </div>
 
     <h3>Privacy</h3>
-    <p>Your files are opened and analysed entirely inside this browser tab, using WebAssembly. Files, file names, spectra, library entries and results are never uploaded, and results are saved only when you choose to export them. The site sets no cookies and loads nothing from third parties. The server that hosts these static pages may log ordinary page requests, as any web server does.</p>
+    <p>Your files are opened and analysed entirely inside this browser tab, using WebAssembly. Files, file names, spectra, library entries and results are never uploaded, and results are saved only when you choose to export them. The site sets no cookies and loads nothing from third parties: preloaded libraries are downloaded from this site only, and only when you choose one. The server that hosts these static pages may log ordinary page requests, as any web server does.</p>
     <p>The owner of this site may offer usage statistics. They are off unless you accept them, and Global Privacy Control keeps them off. Where they are not offered, nothing is sent. If you opt in, only these fixed categories are sent to the site owner's collector:</p>
     <ul>
       <li>For each file you load: the outcome (ok, bad file, truncated, out of memory or other); a file-size range; ranges for the numbers of MS1 and of MS2 spectra; whether it is gzipped and whether it holds profile data (yes, no or unknown); polarity (positive, negative, mixed or unknown); and an instrument family (a Thermo, SCIEX, Bruker, Waters, Shimadzu or Agilent family, other or unknown).</li>
@@ -526,6 +435,12 @@
     </ol>
     <p>Then, for MS1 only: with a blank run, a peak is kept only if it is at least <em>blank fold</em> times more intense than the most intense matching blank peak; optional background removal (off by default, applied only to runs of at least 10 spectra) drops ions present in at least the chosen fraction of spectra.</p>
 
+    <h3>Ion-trap MS2</h3>
+    <p>The default tolerance (0.01 Da or 10 ppm) suits high-resolution fragment spectra. Ion-trap MS2 is much less accurate and needs about 0.35 Da with 0 ppm, or most true matches are missed. PASS recognises ion-trap MS2 from a Thermo filter string containing ITMS or an ion-trap analyser in the instrument configuration; a file that records neither is not recognised. It warns when such a run is read with an MS2 tolerance below 0.1 Da, and when any other run is read with 0.1 Da or more. An ion-trap preset chosen for one file is not carried to the next one: the MS2 tolerance returns to its default, and the overview says so.</p>
+
+    <h3>Precursor purity</h3>
+    <p>For each MS2 spectrum, purity is the intensity of the precursor ion divided by the total intensity inside the isolation window of the preceding MS1 spectrum. It is unknown when the file gives no isolation window or there is no such MS1 spectrum. A low value means that the fragments probably come from more than one ion.</p>
+
     <h3>Similarity metrics</h3>
     <p>Two peaks can match when their m/z differ by no more than the tolerance, the larger of the Da and ppm values. Each peak is matched at most once. Scores lie between 0 and 1; identical non-empty spectra score 1 and an empty spectrum scores 0.</p>
     <dl>
@@ -538,14 +453,33 @@
       <dt>Bray&ndash;Curtis</dt>
       <dd>Sum over matched pairs of the smaller of the two sum-normalised intensities, that is, 1 minus the Bray&ndash;Curtis dissimilarity.</dd>
       <dt>Modified variants (MS2 only)</dt>
-      <dd>Peaks may also match after shifting by the difference between the two precursor m/z values, which finds analogues that differ by a modification. No shift is applied if a precursor is unknown or the difference is within tolerance. Modified cosine, weighted cosine and Bray&ndash;Curtis assign matches greedily by contribution across direct and shifted candidates (as in matchms ModifiedCosine). Modified entropy assigns direct matches first and shifted matches second. Charge-scaled shifts are not applied.</dd>
+      <dd>Peaks may also match after shifting by the difference between the two precursor m/z values, which finds analogues that differ by a modification. No shift is applied if a precursor is unknown or the difference is within tolerance. Modified cosine, weighted cosine and Bray&ndash;Curtis assign matches greedily by contribution across direct and shifted candidates (as in matchms ModifiedCosine). Modified entropy assigns direct matches first and shifted matches second. The shift is the m/z difference only and ignores charge, so for multiply charged precursors, singly charged fragments that carry the modification can be missed.</dd>
     </dl>
+
+    <h3>Minimum matched peaks</h3>
+    <p>A high score from one or two peaks is often a coincidence. In a comparison, pairs with fewer matched peaks than the minimum count as 0 in the heatmap overview, the histogram and the pair and network candidates. Matrix exports always hold the unfiltered scores.</p>
+
+    <h3>Merging repeat scans</h3>
+    <p>With &ldquo;Merge repeat MS2 scans&rdquo; (on by default on the Compare tab), repeat scans of the same ion are merged before scoring. A scan joins a group when it has the same polarity and charge as the group's representative (its scan with the highest TIC), a precursor m/z within tolerance, a retention time within the merge window (0.5 min by default) and a cosine of at least 0.9 with it. Only the representative is scored.</p>
+
+    <h3>Features table</h3>
+    <p>The Features tab has one row per ion that was fragmented. MS2 scans belong to one feature when they have the same polarity and charge, a precursor m/z within the MS1 tolerance and retention times chained within 1 min. The apex retention time and apex intensity are those of the precursor's ion chromatogram in the MS1 spectra around these scans; an ion that no MS1 spectrum shows has intensity 0. The candidate of a feature is the best library candidate of any of its scans. Candidates that share the first block of their InChIKey are counted as one compound, so that synonyms and stereoisomers are not listed as different ones. It is a list of candidates and evidence to review, not of identifications, and the intensities are not a quantitation.</p>
+
+    <h3>Blank fold change</h3>
+    <p>With a blank run, the same precursor m/z is also extracted from the blank's unprocessed MS1 spectra in the same retention time window. The fold change is the apex intensity in the run divided by that in the blank; it is infinite for an ion absent from the blank and empty without a blank, or when there is nothing to compare. This is separate from the blank removal of MS1 peaks described under Preprocessing, and it compares single apex intensities of one run with one blank.</p>
+
+    <h3>Exports, report and sessions</h3>
+    <p>Network edge, GraphML and spectrum table exports carry each spectrum's library candidate with score, matched peaks, adduct, accession and the number of repeat scans; the analysis record names the library, its version and the search settings. Export &rarr; Run report lays out the run, its settings, the library and the feature table for printing or saving as PDF with the browser.</p>
+    <p>&ldquo;Save session&rdquo; writes a JSON file with the settings, the name, size and spectrum counts of the run, the library candidates, the library's name and search settings, your review marks and the network thresholds. It holds no spectra. &ldquo;Open session&rdquo; fills in the settings and restores the rest once the same file is open; if the file looks different, nothing is applied unless you ask for it. The library itself is not saved: load it again to see mirror plots or to search again.</p>
 
     <h3>Polarity</h3>
     <p>Spectra of opposite polarity, when both polarities are known, score 0 in every all-vs-all metric.</p>
 
-    <h3>Explorer and library search</h3>
-    <p>The chromatogram, spectrum viewer, scan table and ion chromatograms show unprocessed peaks. An extracted-ion chromatogram sums the MS1 intensity within the larger of the Da and ppm tolerances of each m/z. Library search compares MS2 spectra with MSP or MGF entries after the same MS2 preprocessing. Cosine and entropy consider only entries of compatible ion mode within the precursor tolerance; the modified metrics search for analogues without a precursor filter. A high score marks a candidate, not a confirmed identification.</p>
+    <h3>Explorer and fragment search</h3>
+    <p>The chromatogram, spectrum viewer, scan table and ion chromatograms show unprocessed peaks. An extracted-ion chromatogram sums the MS1 intensity within the larger of the Da and ppm tolerances of each m/z. The fragment and neutral-loss search lists the MS2 spectra whose unprocessed peaks, at or above the chosen relative intensity, contain every requested fragment and neutral loss (and have the requested precursor, if one is given).</p>
+
+    <h3>Library search</h3>
+    <p>Library search compares MS2 spectra with MSP or MGF entries after the same MS2 preprocessing: your own file, or a preloaded public library downloaded from this site. Cosine and entropy consider only entries of compatible ion mode within the precursor tolerance; the modified metrics search for analogues without a precursor filter. The reverse score counts only the library's peaks, which tolerates extra peaks from co-isolated ions; it flatters sparse library entries, so read it together with the forward score, the matched peaks and the fraction of the query intensity explained. A high score marks a candidate, not a confirmed identification.</p>
 
     <h3>Views</h3>
     <p>When a run has more spectra than the overview has pixels, each overview cell shows the highest score among the pairs it covers; zooming in rescores the exact pairs. Traces above and beside the heatmap show TIC or BPI of the same spectra. Network candidates are the best K partners of each spectrum among the pairs that reach the minimum score and matched peaks, and an edge is kept only if each end is among the other's K. Edges are then added strongest first; an edge that would make a cluster exceed the size limit is skipped. Hierarchical clustering uses average linkage on 1 minus similarity.</p>

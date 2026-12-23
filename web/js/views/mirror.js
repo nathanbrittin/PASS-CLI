@@ -1,22 +1,43 @@
-// Mirror plot of two spectra with their matched peaks.
+// Mirror plot of two spectra with their matched peaks, in a drawer docked beside
+// the views so that the heatmap, network and lists stay usable.
+import { annotations, shortLabel } from '../annotations.js';
+import { bus } from '../bus.js';
 import { usage } from '../telemetry.js';
+import { candidateOf, candidateText, loadRepeats } from './toppairs.js';
 import {
-  $, formatCount, formatPrecursor, h, metricLabel, niceStep, PRINT, saveBlob, svg, theme,
+  clamp, formatCount, formatPrecursor, h, metricLabel, niceStep, onThemeChange, PRINT, saveBlob, svg, theme,
 } from './util.js';
 
+/** Size of the saved figure; on screen the plot is laid out at its own pixel size. */
 const WIDTH = 960;
 const HEIGHT = 540;
-const LEFT = 58;
-const RIGHT = 18;
-const TOP = 58;
+/** Narrowest layout; a narrower drawer scales the plot down. */
+const MIN_WIDTH = 320;
+const LEFT = 52;
+const RIGHT = 14;
 const BOTTOM = 62;
+const LEGEND = 300;
+const FONT = 'system-ui, sans-serif';
+
+let ruler = null;
+
+/** `content`, cut with an ellipsis to fit `width` pixels in bold 12 px. */
+function fit(content, width) {
+  ruler ??= document.createElement('canvas').getContext('2d');
+  ruler.font = `bold 12px ${FONT}`;
+  if (ruler.measureText(content).width <= width) return content;
+  let end = content.length - 1;
+  while (end > 1 && ruler.measureText(`${content.slice(0, end)}\u2026`).width > width) end--;
+  return `${content.slice(0, end)}\u2026`;
+}
 
 /**
- * Self-contained SVG: presentation attributes only, so it renders anywhere.
+ * Self-contained SVG: presentation attributes only, so it renders anywhere. One
+ * unit is one pixel at `width` x `height`, so text keeps its size at any width.
  * `titles` names the top and bottom spectrum. `drawCaption` is off on screen,
- * where the dialog shows the caption as text.
+ * where the drawer shows the caption as text; `note` is a line under it.
  */
-function mirrorSvg(pair, level, titles, caption, pal, drawCaption = true) {
+function mirrorSvg(pair, level, titles, caption, pal, { width = WIDTH, height = HEIGHT, drawCaption = true, note = '' } = {}) {
   const { a, b, matches } = pair;
   let low = Infinity;
   let high = -Infinity;
@@ -34,36 +55,50 @@ function mirrorSvg(pair, level, titles, caption, pal, drawCaption = true) {
   const pad = Math.max((high - low) * 0.04, 1);
   low = Math.max(0, low - pad);
   high += pad;
-  const middle = TOP + (HEIGHT - TOP - BOTTOM) / 2;
-  const reach = (HEIGHT - TOP - BOTTOM) / 2 - 16;
-  const X = (mz) => LEFT + ((mz - low) / (high - low)) * (WIDTH - LEFT - RIGHT);
 
   const text = (x, y, content, extra = {}) =>
     svg('text', { x, y, fill: pal.fg, 'font-size': 12, ...extra }, content);
   const line = (x1, y1, x2, y2, stroke, extra = {}) =>
     svg('line', { x1, y1, x2, y2, stroke, ...extra });
+  const title = (y, content, room) => {
+    const element = text(LEFT, y, fit(content, room), { 'font-weight': 'bold' });
+    if (element.textContent !== content) element.append(svg('title', {}, content));
+    return element;
+  };
 
   const root = svg('svg', {
-    viewBox: `0 0 ${WIDTH} ${HEIGHT}`, width: WIDTH, height: HEIGHT,
-    'font-family': 'system-ui, sans-serif', role: 'img',
+    viewBox: `0 0 ${width} ${height}`, width, height,
+    'font-family': FONT, role: 'img',
     'aria-label': `Mirror plot. ${titles[0]} above; ${titles[1]} below. ${caption}`,
   });
-  root.append(svg('rect', { width: WIDTH, height: HEIGHT, fill: pal.bg }));
+  root.append(svg('rect', { width, height, fill: pal.bg }));
 
+  // The legend sits beside the top title, or on its own line where it would not fit.
+  const beside = width >= 760;
+  const full = width - LEFT - RIGHT;
   root.append(
-    text(LEFT, 20, titles[0], { 'font-weight': 'bold' }),
-    text(LEFT, HEIGHT - 10, titles[1], { 'font-weight': 'bold' }),
-    text(LEFT, 40, drawCaption ? caption : '', { fill: pal.muted }));
+    title(16, titles[0], beside ? full - LEGEND - 8 : full),
+    title(height - 10, titles[1], full));
+  let row = 16;
+  if (drawCaption) root.append(text(LEFT, row += 18, caption, { fill: pal.muted }));
+  if (note) root.append(text(LEFT, row += 16, note, { fill: pal.muted, 'font-size': 11 }));
   // Legend: colour and marker shape both identify the match type.
   const marker = (x, y, kind) => (kind === 'shifted'
     ? svg('path', { d: `M${x} ${y - 4}l4 4l-4 4l-4-4z`, fill: pal.shifted })
     : svg('circle', { cx: x, cy: y, r: 3, fill: pal.direct }));
-  const legend = WIDTH - RIGHT - 300;
+  const legend = beside ? width - RIGHT - LEGEND : LEFT + 4;
+  const key = beside ? 16 : (row += 18);
   root.append(
-    marker(legend, 16, 'direct'), text(legend + 8, 20, 'direct match'),
-    marker(legend + 105, 16, 'shifted'), text(legend + 113, 20, 'shifted match'),
-    line(legend + 220, 16, legend + 232, 16, pal.unmatched, { 'stroke-width': 2 }),
-    text(legend + 236, 20, 'unmatched'));
+    marker(legend, key - 4, 'direct'), text(legend + 8, key, 'direct match'),
+    marker(legend + 105, key - 4, 'shifted'), text(legend + 113, key, 'shifted match'),
+    line(legend + 210, key - 4, legend + 222, key - 4, pal.unmatched, { 'stroke-width': 2 }),
+    text(legend + 226, key, 'unmatched'));
+
+  const top = row + 12;
+  const middle = top + (height - top - BOTTOM) / 2;
+  const reach = (height - top - BOTTOM) / 2 - 16;
+  const X = (mz) => LEFT + ((mz - low) / (high - low)) * full;
+  const axis = height - BOTTOM + 2;
 
   for (const percent of [-100, -50, 0, 50, 100]) {
     const y = middle - (percent / 100) * reach;
@@ -71,27 +106,27 @@ function mirrorSvg(pair, level, titles, caption, pal, drawCaption = true) {
   }
   root.append(
     line(LEFT, middle - reach, LEFT, middle + reach, pal.border),
-    line(LEFT, middle + reach + 18, WIDTH - RIGHT, middle + reach + 18, pal.border),
-    line(LEFT, middle, WIDTH - RIGHT, middle, pal.border),
-    text(14, middle, 'Relative intensity (%)', { 'text-anchor': 'middle', transform: `rotate(-90 14 ${middle})` }),
-    text((LEFT + WIDTH - RIGHT) / 2, HEIGHT - 28, 'm/z', { 'text-anchor': 'middle', 'font-style': 'italic' }));
-  const step = niceStep((high - low) / 10);
+    line(LEFT, axis, width - RIGHT, axis, pal.border),
+    line(LEFT, middle, width - RIGHT, middle, pal.border),
+    text(12, middle, 'Relative intensity (%)', { 'text-anchor': 'middle', transform: `rotate(-90 12 ${middle})` }),
+    text(LEFT + full / 2, height - 28, 'm/z', { 'text-anchor': 'middle', 'font-style': 'italic' }));
+  const step = niceStep((high - low) / Math.max(2, full / 80));
   for (let mz = Math.ceil(low / step) * step; mz <= high; mz += step) {
     root.append(
-      line(X(mz), middle + reach + 18, X(mz), middle + reach + 22, pal.border),
-      text(X(mz), middle + reach + 34, String(Number(mz.toPrecision(10))), { 'text-anchor': 'middle', fill: pal.muted }));
+      line(X(mz), axis, X(mz), axis + 4, pal.border),
+      text(X(mz), axis + 16, String(Number(mz.toPrecision(10))), { 'text-anchor': 'middle', fill: pal.muted }));
   }
 
   const draw = (spectrum, side, direction) => {
     const kinds = new Map(matches.map((m) => [m[side], m.shifted ? 'shifted' : 'direct']));
     let base = 0;
     for (const value of spectrum.intensity) if (value > base) base = value;
-    const height = (i) => (spectrum.intensity[i] / base) * reach;
+    const length = (i) => (spectrum.intensity[i] / base) * reach;
     // Matched peaks are drawn last so they are not covered.
     const order = Array.from(spectrum.mz.keys()).sort((i, j) => kinds.has(i) - kinds.has(j));
     for (const i of order) {
       const x = X(spectrum.mz[i]);
-      const tip = middle - direction * height(i);
+      const tip = middle - direction * length(i);
       const kind = kinds.get(i);
       const stroke = kind ? pal[kind] : pal.unmatched;
       const peak = line(x, middle, x, tip, stroke, { 'stroke-width': kind ? 2 : 1.2 });
@@ -106,7 +141,7 @@ function mirrorSvg(pair, level, titles, caption, pal, drawCaption = true) {
       const x = X(spectrum.mz[i]);
       if (labelled.some((other) => Math.abs(other - x) < 52)) continue;
       labelled.push(x);
-      root.append(text(x, middle - direction * (height(i) + 7) + (direction < 0 ? 7 : 0), spectrum.mz[i].toFixed(3), { 'text-anchor': 'middle', 'font-size': 10 }));
+      root.append(text(x, middle - direction * (length(i) + 7) + (direction < 0 ? 7 : 0), spectrum.mz[i].toFixed(3), { 'text-anchor': 'middle', 'font-size': 11 }));
     }
     if (level === 2 && spectrum.precursorMz > 0) {
       const x = X(spectrum.precursorMz);
@@ -123,88 +158,249 @@ function mirrorSvg(pair, level, titles, caption, pal, drawCaption = true) {
 const precursorText = (spectrum) => `precursor m/z ${formatPrecursor(spectrum.precursorMz)}`;
 /** Compound names can be far wider than the figure. */
 const shorten = (name) => (name.length > 70 ? `${name.slice(0, 69)}\u2026` : name);
+const signed = (value, digits) => `${value >= 0 ? '+' : '\u2212'}${Math.abs(value).toFixed(digits)}`;
+
+/** A candidate for figure text: the name may be cut, the wording and mass difference not. */
+const figureCandidate = (annotation) => shortLabel({ ...annotation, name: shorten(annotation.name) });
+
+const chargeText = (charge, polarity) => (charge ? `${charge}${polarity < 0 ? '\u2212' : '+'}` : '?');
 
 export class MirrorDialog {
   constructor({ engine, onError }) {
     this.engine = engine;
     this.onError = onError;
-    this.dialog = $('#pair-dialog');
-    this.plot = $('#pair-plot');
-    this.summary = $('#pair-summary');
-    this.save = $('#pair-svg');
     this.sequence = 0;
-    this.save.addEventListener('click', () => this.saveSvg());
-    this.dialog.addEventListener('close', () => { this.sequence++; });
+    this.current = null;
+    /** The run's scans, kept for the charge of library queries. */
+    this.scans = null;
+    /** Width of the plot's box when it was last drawn. */
+    this.drawnWidth = 0;
+    // The plot belongs to the tab it was opened from.
+    this.tabWatch = new MutationObserver(([{ target }]) => {
+      if (target.hidden) this.close();
+    });
+
+    const button = (text, label, action) => {
+      const element = h('button', { type: 'button', class: 'small', 'aria-label': label }, text);
+      element.addEventListener('click', action);
+      return element;
+    };
+    this.title = h('h2', {}, 'Mirror plot');
+    this.position = h('span', { class: 'help' });
+    this.steps = h('div', { class: 'button-group', role: 'group', 'aria-label': 'Step through pairs', hidden: true },
+      button('\u25c0 Previous', 'Previous pair', () => this.nav?.step(-1)),
+      button('Next \u25b6', 'Next pair', () => this.nav?.step(1)));
+    this.summary = h('p', { 'aria-live': 'polite' });
+    this.facts = h('dl', { class: 'mirror-facts' });
+    this.candidates = h('div', { class: 'mirror-candidates' });
+    this.caveat = h('p', { class: 'help' });
+    this.plot = h('div', { class: 'pair-plot' });
+    this.save = button('Save as SVG', 'Save the mirror plot as SVG', () => this.saveSvg());
+    this.explore = h('div', { class: 'button-group' });
+    this.rows = h('tbody');
+    const headings = ['m/z (top)', 'm/z (bottom)', 'Difference (Da)', 'Match type'];
+    this.drawer = h('aside', { id: 'mirror-drawer', class: 'mirror-drawer', 'aria-label': 'Mirror plot', hidden: true },
+      h('div', { class: 'mirror-bar' },
+        h('div', { class: 'mirror-head' }, this.title, button('Close', 'Close the mirror plot', () => this.close())),
+        h('div', { class: 'mirror-steps' }, this.steps, this.position)),
+      this.summary, this.candidates, this.caveat, this.plot, this.facts,
+      h('div', { class: 'toolbar' }, this.save, this.explore),
+      h('details', {},
+        h('summary', {}, 'Matched peaks'),
+        h('div', { class: 'table-scroll' },
+          h('table', {},
+            h('thead', {}, h('tr', {}, ...headings.map((title) => h('th', { scope: 'col' }, title)))),
+            this.rows))));
+    document.body.append(this.drawer);
+    new ResizeObserver(() => {
+      if (this.current && this.plot.clientWidth !== this.drawnWidth) this.draw();
+    }).observe(this.plot);
+    onThemeChange(() => this.draw());
+
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && this.isOpen && !event.defaultPrevented && !document.querySelector('dialog[open]')) this.close();
+    });
+    annotations.subscribe(() => {
+      if (this.current) this.showCandidates();
+    });
   }
 
-  /** Two spectra of an analysis; `i` and `j` are display positions. */
-  open(analysis, i, j) {
-    const { level, metric } = analysis;
+  get isOpen() {
+    return !this.drawer.hidden;
+  }
+
+  close() {
+    this.sequence++;
+    this.current = null;
+    this.scans = null;
+    this.tabWatch.disconnect();
+    if (!this.isOpen) return;
+    const focused = this.drawer.contains(document.activeElement);
+    this.drawer.hidden = true;
+    document.body.classList.remove('mirror-open');
+    if (focused && this.opener?.isConnected) this.opener.focus();
+  }
+
+  /**
+   * Two spectra of an analysis; `i` and `j` are display positions. `nav`
+   * ({position(), step(delta)}) steps through the list the pair came from.
+   */
+  open(analysis, i, j, nav = null) {
+    const { level, metric, info, permutation } = analysis;
+    const spectra = [i, j].map((display) => {
+      const index = permutation[display];
+      return { display, acquisition: info.acquisition[index], charge: info.charge[index], polarity: info.polarity[index] };
+    });
     const title = (side, spectrum) => `${side}: Scan ${spectrum.label}, ${spectrum.rt.toFixed(2)} min`
       + (level === 2 ? `, ${precursorText(spectrum)}` : '');
-    return this.request('Mirror plot', () => this.engine.pair(analysis, i, j), {
-      level,
-      metric,
-      titles: ({ a, b }) => [title('Top', a), title('Bottom', b)],
-      name: ({ a, b }) => `mirror_${a.label}_${b.label}`,
+    const fetch = async () => (await Promise.all([this.engine.pair(analysis, i, j), loadRepeats(this.engine, analysis)]))[0];
+    return this.request('Mirror plot', nav, fetch, ({ a, b }) => {
+      const facts = [['\u0394RT (bottom \u2212 top)', `${signed(b.rt - a.rt, 2)} min`]];
+      if (level === 2) {
+        const known = a.precursorMz > 0 && b.precursorMz > 0;
+        const delta = b.precursorMz - a.precursorMz;
+        facts.push(['\u0394 precursor m/z', known ? signed(delta, 4) : 'unknown']);
+        const [first, second] = spectra;
+        facts.push(['Charge (top, bottom)', `${chargeText(first.charge, first.polarity)}, ${chargeText(second.charge, second.polarity)}`]);
+        if (known && first.charge > 1 && first.charge === second.charge) {
+          facts.push(['\u0394 neutral mass', `${signed(delta * first.charge, 4)} Da`]);
+        }
+      }
+      return {
+        level,
+        metric,
+        facts,
+        analysis,
+        spectra,
+        charged: spectra.some((s) => s.charge > 1),
+        titles: [title('Top', a), title('Bottom', b)],
+        name: `mirror_${a.label}_${b.label}`,
+      };
     });
   }
 
   /** A query spectrum of the run against a library candidate. */
   openMatch(queryIndex, libraryIndex, metric) {
-    return this.request('Mirror plot: library candidate', () => this.engine.libraryMatch(queryIndex, libraryIndex, metric), {
-      level: 2,
-      metric,
-      titles: ({ a, b }) => [
-        `Query: scan ${a.label}, ${a.rt.toFixed(2)} min, ${precursorText(a)}`,
-        `Library candidate: ${shorten(b.label)}, ${precursorText(b)}`,
-      ],
-      name: ({ a, b }) => `match_${a.label}_${shorten(b.label)}`,
+    const fetch = async () => {
+      const scans = (this.scans ??= this.engine.scans());
+      const [pair, all] = await Promise.all([this.engine.libraryMatch(queryIndex, libraryIndex, metric), scans]);
+      return { ...pair, charge: all.charge[queryIndex], polarity: all.polarity[queryIndex] };
+    };
+    return this.request('Mirror plot: library candidate', null, fetch, ({ a, b, charge, polarity }) => {
+      const facts = [['Query charge', chargeText(charge, polarity)]];
+      if (a.precursorMz > 0 && b.precursorMz > 0) {
+        const delta = a.precursorMz - b.precursorMz;
+        facts.push(['\u0394 precursor m/z (query \u2212 library)', `${signed(delta, 4)} (${signed((delta / b.precursorMz) * 1e6, 1)} ppm)`]);
+      } else {
+        facts.push(['\u0394 precursor m/z', 'unknown']);
+      }
+      return {
+        level: 2,
+        metric,
+        facts,
+        spectra: [],
+        candidate: `Candidate from the library, not an identification: ${b.label}`,
+        charged: charge > 1,
+        titles: [
+          `Query: scan ${a.label}, ${a.rt.toFixed(2)} min, ${precursorText(a)}`,
+          `Library candidate: ${shorten(b.label)}, ${precursorText(b)}`,
+        ],
+        name: `match_${a.label}_${shorten(b.label)}`,
+      };
     });
   }
 
-  async request(heading, fetch, view) {
+  async request(heading, nav, fetch, describe) {
     const sequence = ++this.sequence;
     this.current = null;
+    this.nav = nav;
     this.save.disabled = true;
-    this.plot.replaceChildren();
-    $('#pair-rows').replaceChildren();
-    $('#pair-title').textContent = heading;
+    this.title.textContent = heading;
+    this.steps.hidden = !nav;
+    this.position.textContent = nav?.position() ?? '';
+    if (!this.isOpen) {
+      this.opener = document.activeElement;
+      this.clearContent();
+      this.drawer.hidden = false;
+      document.body.classList.add('mirror-open');
+    }
+    this.tabWatch.disconnect();
+    const panel = document.querySelector('.tab-panel:not([hidden])');
+    if (panel) this.tabWatch.observe(panel, { attributes: true, attributeFilter: ['hidden'] });
     this.summary.textContent = 'Comparing spectra\u2026';
-    if (!this.dialog.open) this.dialog.showModal();
     try {
       const pair = await fetch();
       if (sequence !== this.sequence) return;
-      this.show(pair, view);
+      this.show(pair, describe(pair));
     } catch (error) {
       if (sequence !== this.sequence) return;
-      this.dialog.close();
+      this.close();
       if (error.name !== 'AbortError') this.onError(error);
     }
   }
 
-  show(pair, { level, metric, titles, name }) {
+  clearContent() {
+    this.facts.replaceChildren();
+    this.candidates.replaceChildren();
+    this.caveat.textContent = '';
+    this.plot.replaceChildren();
+    this.explore.replaceChildren();
+    this.rows.replaceChildren();
+  }
+
+  show(pair, view) {
     const shifted = pair.matches.filter((m) => m.shifted).length;
-    const caption = `${metricLabel(metric)} ${pair.score.toFixed(4)}, ${formatCount(pair.matched)} matched peaks (${formatCount(pair.matches.length - shifted)} direct, ${formatCount(shifted)} shifted)`;
-    this.current = { pair, level, titles: titles(pair), name: name(pair), caption };
+    const caption = `${metricLabel(view.metric)} ${pair.score.toFixed(4)}, ${formatCount(pair.matched)} matched peaks (${formatCount(pair.matches.length - shifted)} direct, ${formatCount(shifted)} shifted)`;
+    this.current = { pair, ...view, caption };
     this.save.disabled = false;
     this.summary.textContent = caption;
-    this.plot.replaceChildren(mirrorSvg(pair, level, this.current.titles, caption, theme(), false));
+    this.facts.replaceChildren(...view.facts.flatMap(([term, value]) => [h('dt', {}, term), h('dd', {}, value)]));
+    this.showCandidates();
+    this.caveat.textContent = view.metric.startsWith('modified-') && view.charged
+      ? 'Modified matching shifts fragments by the precursor m/z difference and ignores charge, so singly charged modified fragments of multiply charged precursors can be missed.'
+      : '';
+    this.draw();
+    this.explore.replaceChildren(...view.spectra.map(({ acquisition }, k) => {
+      const show = h('button', { type: 'button', class: 'small' }, `${k ? 'Bottom' : 'Top'} scan in Explore`);
+      show.addEventListener('click', () => bus.emit('show-spectrum', acquisition));
+      return show;
+    }));
     const { a, b } = pair;
-    const rows = [...pair.matches].sort((m, n) => a.mz[m.a] - a.mz[n.a]).map((m) =>
+    this.rows.replaceChildren(...[...pair.matches].sort((m, n) => a.mz[m.a] - a.mz[n.a]).map((m) =>
       h('tr', {},
         h('td', {}, a.mz[m.a].toFixed(4)),
         h('td', {}, b.mz[m.b].toFixed(4)),
         h('td', {}, (a.mz[m.a] - b.mz[m.b]).toFixed(4)),
-        h('td', {}, m.shifted ? 'shifted' : 'direct')));
-    $('#pair-rows').replaceChildren(...rows);
+        h('td', {}, m.shifted ? 'shifted' : 'direct'))));
     usage.feature('mirror');
+  }
+
+  /** Lay the plot out for the width it has. */
+  draw() {
+    if (!this.current) return;
+    const { pair, level, titles, caption } = this.current;
+    this.drawnWidth = this.plot.clientWidth;
+    const width = Math.max(MIN_WIDTH, this.drawnWidth);
+    const height = Math.round(clamp(width * 0.7, 360, 480));
+    this.plot.replaceChildren(mirrorSvg(pair, level, titles, caption, theme(), { width, height, drawCaption: false }));
+  }
+
+  showCandidates() {
+    const { analysis, spectra, candidate } = this.current;
+    const lines = candidate ? [candidate] : spectra.flatMap(({ display }, k) => {
+      const text = candidateText(analysis, display);
+      return text ? [`${k ? 'Bottom' : 'Top'}: ${text}`] : [];
+    });
+    this.candidates.replaceChildren(...lines.map((line) => h('p', {}, line)));
   }
 
   async saveSvg() {
     if (!this.current) return;
-    const { pair, level, titles, name, caption } = this.current;
-    const markup = new XMLSerializer().serializeToString(mirrorSvg(pair, level, titles, caption, PRINT));
+    const { pair, level, titles, name, caption, analysis, spectra } = this.current;
+    const [top, bottom] = spectra.map(({ display }) => candidateOf(analysis, display)?.annotation);
+    const lines = [titles[0], bottom ? `${titles[1]} \u00b7 ${figureCandidate(bottom)}` : titles[1]];
+    const markup = new XMLSerializer().serializeToString(
+      mirrorSvg(pair, level, lines, caption, PRINT, { note: top ? `Top: ${figureCandidate(top)}` : '' }));
     usage.feature('export-figure');
     // Labels come from the files; keep the name to safe characters.
     try {

@@ -1,10 +1,7 @@
 //! Text exports. Matrix output is written in row chunks so it can be streamed.
 
 use crate::graph::Edge;
-use crate::library::{Hit, Library};
-use crate::raw::Scans;
 use crate::SpectrumSet;
-use std::borrow::Cow;
 use std::collections::HashMap;
 use std::io::{self, Write};
 
@@ -145,58 +142,6 @@ pub fn spectra_csv<W: Write>(w: &mut W, set: &SpectrumSet) -> io::Result<()> {
             m.bpi,
             m.raw_peaks,
             set.range(i).len()
-        )?;
-    }
-    Ok(())
-}
-
-/// A field of free text from a library, quoted when needed. A leading `=`, `+`,
-/// `-` or `@` gets a `'` in front, so that spreadsheets do not evaluate it.
-fn csv_text(value: &str) -> Cow<'_, str> {
-    let formula = value.starts_with(['=', '+', '-', '@', '\t', '\r']);
-    if !formula && !value.contains([',', ';', '"', '\n', '\r']) {
-        return Cow::Borrowed(value);
-    }
-    let guard = if formula { "'" } else { "" };
-    // Spreadsheets in some locales split on `;`, which would start a new cell.
-    let mut escaped = value.replace('"', "\"\"");
-    for sign in ['=', '+', '-', '@'] {
-        escaped = escaped.replace(&format!(";{sign}"), &format!(";'{sign}"));
-    }
-    Cow::Owned(format!("\"{guard}{escaped}\""))
-}
-
-pub fn hits_csv_header<W: Write>(w: &mut W) -> io::Result<()> {
-    writeln!(
-        w,
-        "query_index,scan,rt_min,precursor_mz,library_index,name,score,matched,library_precursor_mz,adduct,formula,smiles,inchikey"
-    )
-}
-
-/// Library search hits, one per line under [`hits_csv_header`]. `query` of a hit
-/// is an index into `scans`, `library` one into `library`.
-pub fn hits_csv_rows<W: Write>(w: &mut W, hits: &[Hit], library: &Library, scans: &Scans) -> io::Result<()> {
-    for hit in hits {
-        let (query, entry) = (hit.query as usize, hit.library as usize);
-        let (Some(compound), Some(scan)) = (library.compounds.get(entry), scans.scan.get(query)) else {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "a search hit refers to a missing spectrum",
-            ));
-        };
-        writeln!(
-            w,
-            "{query},{scan},{:.4},{:.4},{entry},{},{:.4},{},{:.4},{},{},{},{}",
-            scans.rt[query],
-            scans.precursor_mz[query],
-            csv_text(&compound.name),
-            hit.score,
-            hit.matched,
-            library.spectra.meta[entry].precursor_mz,
-            csv_text(&compound.adduct),
-            csv_text(&compound.formula),
-            csv_text(&compound.smiles),
-            csv_text(&compound.inchikey),
         )?;
     }
     Ok(())

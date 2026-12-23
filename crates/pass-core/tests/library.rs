@@ -1,9 +1,7 @@
 //! Spectral libraries and search, checked against hand-computed values.
 
-use pass_core::export::{hits_csv_header, hits_csv_rows};
-use pass_core::library::{search, Hit, Library, LibraryFormat, LibraryReader, SearchParams};
+use pass_core::library::{search, Library, LibraryFormat, LibraryReader, SearchParams};
 use pass_core::preprocess::Preparer;
-use pass_core::raw::Scans;
 use pass_core::similarity::{weigh, Score, Scorer, Scratch};
 use pass_core::{Metric, Params, RawSpectrum, SpectrumSet};
 
@@ -280,30 +278,4 @@ fn opposite_polarity_scores_zero_in_every_metric() {
             assert!((score.value - 1.0).abs() < 1e-6, "{name}");
         }
     }
-}
-
-#[test]
-fn hits_export_as_csv_with_quoted_text() {
-    let library = read(LibraryFormat::Msp, MSP, 4096);
-    let (betaine, _) = entry(&library, "Betaine, hydrate");
-    let scans = Scans {
-        scan: vec![42],
-        rt: vec![1.5],
-        precursor_mz: vec![300.0],
-        ..Default::default()
-    };
-    let hit = Hit {
-        query: 0,
-        library: betaine as u32,
-        score: 0.8,
-        matched: 2,
-    };
-    let mut out = Vec::new();
-    hits_csv_header(&mut out).unwrap();
-    hits_csv_rows(&mut out, &[hit], &library, &scans).unwrap();
-    let text = String::from_utf8(out).unwrap();
-    assert_eq!(
-        text.lines().nth(1).unwrap(),
-        format!("0,42,1.5000,300.0000,{betaine},\"Betaine, hydrate\",0.8000,2,300.0050,[M+H]+,,C[N+](C)(C)CC([O-])=O,")
-    );
 }

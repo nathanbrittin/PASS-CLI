@@ -1,6 +1,6 @@
 //! Molecular network selection, layout, and clustering order.
 
-use crate::NetworkParams;
+use crate::{NetworkParams, SpectrumMeta};
 use serde::Serialize;
 
 /// Undirected, `a < b`.
@@ -82,6 +82,44 @@ pub fn network(candidates: &[Edge], n: usize, params: &NetworkParams) -> Vec<Edg
     }
     edges.sort_unstable_by_key(|e| (e.a, e.b));
     edges
+}
+
+/// Which candidate pairs [`top_pairs`] lists.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct PairFilter {
+    pub min_score: f32,
+    pub min_matched: u32,
+    /// Smallest retention time difference, in minutes.
+    pub min_rt_delta: f32,
+    /// Smallest precursor m/z difference. Above 0, both precursors must be known.
+    pub min_mz_delta: f32,
+}
+
+/// The `limit` best candidate pairs passing `filter`, highest score first (ties
+/// by `(a, b)`). `meta` describes the spectra that the candidates index.
+pub fn top_pairs(candidates: &[Edge], meta: &[SpectrumMeta], filter: &PairFilter, limit: usize) -> Vec<Edge> {
+    let mut pairs: Vec<Edge> = candidates
+        .iter()
+        .filter(|e| {
+            let (a, b) = (&meta[e.a as usize], &meta[e.b as usize]);
+            let apart = filter.min_mz_delta <= 0.0
+                || (a.precursor_mz > 0.0
+                    && b.precursor_mz > 0.0
+                    && (a.precursor_mz - b.precursor_mz).abs() >= filter.min_mz_delta);
+            e.score >= filter.min_score
+                && u32::from(e.matched) >= filter.min_matched
+                && (a.rt_s - b.rt_s).abs() / 60.0 >= filter.min_rt_delta
+                && apart
+        })
+        .copied()
+        .collect();
+    let best_first = |x: &Edge, y: &Edge| y.score.total_cmp(&x.score).then((x.a, x.b).cmp(&(y.a, y.b)));
+    if limit < pairs.len() {
+        pairs.select_nth_unstable_by(limit, best_first);
+        pairs.truncate(limit);
+    }
+    pairs.sort_unstable_by(best_first);
+    pairs
 }
 
 /// Connected components with at least two nodes, largest first.

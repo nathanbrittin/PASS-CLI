@@ -18,7 +18,6 @@ const MATRIX_KINDS = { 'matrix-csv': 'csv', 'matrix-tsv': 'tsv', 'matrix-json': 
 const EDGE_FLOOR = 0.5;
 const EDGE_TOP_K = 50;
 /** Library hits per chunk of a CSV export. */
-const EXPORT_HITS = 2000;
 
 let session = null;
 /** `params.network` of the loaded dataset. */
@@ -177,14 +176,14 @@ async function forEachJob(op, count, submit, consume) {
   }
 }
 
-async function clusterOrder(op, level, metric) {
+async function clusterOrder(op, level, metric, spectra, minPairs) {
   const run = dataset();
-  const n = run.count(level);
+  const n = spectra.length;
   // Rejects levels that are too large to cluster.
   const condensed = new wasm.Condensed(n);
   let view = null;
   try {
-    view = run.view(level, metric, run.order(level, 'run'));
+    view = run.view(level, metric, spectra);
     const params = view.levelJson();
     const pairs = blockPairs(blockList(view, blockSize(n)));
     const total = (n * (n + 1)) / 2;
@@ -193,9 +192,15 @@ async function clusterOrder(op, level, metric) {
       op,
       pairs.length,
       (i) => pool.run(op, tileJob(view, metric, params, ...pairs[i])),
-      (i, tile) => {
+      (i, { values, matched }) => {
         const [rows, cols] = pairs[i];
-        condensed.add(rows[0], cols[0], cols[1] - cols[0], tile.values);
+        // Cluster what is shown: pairs with too few matched peaks count as 0.
+        if (minPairs) {
+          for (let k = 0; k < values.length; k++) {
+            if (matched[k] < minPairs) values[k] = 0;
+          }
+        }
+        condensed.add(rows[0], cols[0], cols[1] - cols[0], values);
         done += pairCount(rows, cols);
         op.progress('cluster', done, total);
       },
@@ -206,17 +211,17 @@ async function clusterOrder(op, level, metric) {
   } finally {
     if (view) release(view);
   }
-  return condensed.order();
+  return condensed.order().map((i) => spectra[i]);
 }
 
 /** Score every pair of `view`, retaining the candidate edges that `coverage` describes. */
-async function scoreLevel(op, view, metric, n, overviewPx, { floor, topK, minMatched }) {
+async function scoreLevel(op, view, metric, n, overviewPx, { floor, topK, minMatched, minPairs }) {
   const level = view.levelJson();
   const pairs = blockPairs(blockList(view, blockSize(n)));
   const degreeMinScore = networkDefaults.min_score;
   const total = (n * (n + 1)) / 2;
   let done = 0;
-  const reducer = view.reducer(overviewPx, floor, topK, minMatched);
+  const reducer = view.reducer(overviewPx, floor, topK, minMatched, minPairs);
   try {
     await forEachJob(
       op,
@@ -227,7 +232,7 @@ async function scoreLevel(op, view, metric, n, overviewPx, { floor, topK, minMat
           const { a, b, transfer } = packBlocks(view, rows, cols);
           const message = {
             kind: 'block', a, b, aStart: rows[0], bStart: cols[0], metric, level, n, overviewPx, degreeMinScore,
-            floor, topK, minMatched,
+            floor, topK, minMatched, minPairs,
           };
           return { message, transfer };
         });
@@ -253,7 +258,7 @@ async function withCandidates(op, entry, { minScore, minMatched, topK }, use) {
   const held = entry.coverage;
   if (minScore >= held.floor && topK <= held.topK && minMatched === held.minMatched) return use(entry.reduced);
 
-  const coverage = { floor: Math.min(held.floor, minScore), topK: Math.max(held.topK, topK), minMatched };
+  const coverage = { ...held, floor: Math.min(held.floor, minScore), topK: Math.max(held.topK, topK), minMatched };
   entry.users++;
   try {
     // Without an overview: only the candidates are new.
@@ -334,10 +339,13 @@ function completeThresholds(thresholds) {
 const thresholdArgs = ({ minScore, minMatched, topK, maxComponent }) => [minScore, minMatched, topK, maxComponent];
 
 /** The JSON record of how the results of an analysis were obtained. */
-function analysisRecord({ msLevel, metric, order }, { minScore, minMatched, topK, maxComponent }) {
+function analysisRecord({ msLevel, metric, order, coverage, mergeRtWindow }, { minScore, minMatched, topK, maxComponent }) {
   const params = JSON.parse(dataset().paramsJson());
   params.network = { min_score: minScore, min_matched: minMatched, top_k: topK, max_component: maxComponent };
-  const record = { software: 'PASS', version: wasm.version(), ...inputNames, level: msLevel, metric, order, params };
+  const record = {
+    software: 'PASS', version: wasm.version(), ...inputNames, level: msLevel, metric, order,
+    min_matched: coverage.minPairs, merge_repeats: mergeRtWindow !== null, merge_rt_window: mergeRtWindow, params,
+  };
   return new TextEncoder().encode(`${JSON.stringify(record, null, 2)}\n`);
 }
 
@@ -390,8 +398,25 @@ function levelInfo(run, level, n) {
     tic: run.tic(level),
     bpi: run.bpi(level),
     peaks: run.peaks(level),
+    acquisition: run.acquisition(level),
+    purity: run.purity(level),
     summary: { peaksIn, peaksKept, sparseSpectra, centroidedProfile, blankRemoved, backgroundRemoved },
   };
+}
+
+/**
+ * The spectra an analysis compares, as ascending LevelInfo indices, and, when
+ * repeat scans are merged, the members of the group each stands for.
+ */
+function comparedSpectra(run, level, mergeRtWindow) {
+  if (mergeRtWindow === null) {
+    return { spectra: Uint32Array.from({ length: run.count(level) }, (_, i) => i), groups: null };
+  }
+  const repeats = run.repeats(mergeRtWindow);
+  const spectra = repeats.representatives();
+  const groups = { offsets: repeats.offsets(), members: repeats.members() };
+  repeats.free();
+  return { spectra, groups };
 }
 
 // ---- Library and results -------------------------------------------------
@@ -410,12 +435,16 @@ function hitList(run, found) {
   const libraryIndex = found.libraryIndex();
   const score = found.score();
   const matched = found.matched();
+  const reverseScore = found.reverseScore();
+  const explained = found.explained();
   const libraryPrecursorMz = found.libraryPrecursorMz();
   const names = found.names();
   const adducts = found.adducts();
   const formulas = found.formulas();
   const smiles = found.smiles();
   const inchikeys = found.inchikeys();
+  const accessions = found.accessions();
+  const licenses = found.licenses();
   const precursorMz = run.scanPrecursorMz();
   return Array.from(queryIndex, (query, k) => ({
     queryIndex: query,
@@ -423,12 +452,16 @@ function hitList(run, found) {
     name: names[k],
     score: score[k],
     matched: matched[k],
+    reverseScore: reverseScore[k],
+    explained: explained[k],
     precursorMz: precursorMz[query],
     libraryPrecursorMz: libraryPrecursorMz[k],
     adduct: adducts[k],
     formula: formulas[k],
     smiles: smiles[k],
     inchikey: inchikeys[k],
+    accession: accessions[k],
+    license: licenses[k],
   }));
 }
 
@@ -479,21 +512,28 @@ const METHODS = {
     return { value: { levels, warnings: session.warnings(), run }, transfer };
   },
 
-  async analyze(op, { analysisId, level, metric, order, maxSize }) {
+  async analyze(op, { analysisId, level, metric, order, maxSize, minMatched, mergeRepeats, mergeRtWindow }) {
     const run = dataset();
     if (level !== 1 && level !== 2) throw new Error('The MS level must be 1 or 2.');
-    const n = run.count(level);
-    if (!n) throw new Error(`This run has no MS${level} spectra.`);
+    if (!run.count(level)) throw new Error(`This run has no MS${level} spectra.`);
     const name = run.metric(level, metric);
+    // Minutes, or null when repeat scans stay apart.
+    const window = mergeRepeats && level === 2 ? Number(mergeRtWindow) : null;
+    if (window !== null && !(window >= 0)) throw new Error('The retention time window of repeat scans must be at least 0.');
     evictAnalyses();
 
-    const permutation = order === 'cluster' ? await clusterOrder(op, level, name) : run.order(level, order);
+    const minPairs = toCount(minMatched);
+    const { spectra, groups } = comparedSpectra(run, level, window);
+    const n = spectra.length;
+    const permutation =
+      order === 'cluster' ? await clusterOrder(op, level, name, spectra, minPairs) : run.order(level, order, spectra);
     const view = run.view(level, name, permutation);
     const size = Math.min(n, Math.max(1, Math.min(Math.floor(maxSize) || 2048, 4096)));
     const coverage = {
       floor: Math.min(EDGE_FLOOR, networkDefaults.min_score),
       topK: Math.max(EDGE_TOP_K, networkDefaults.top_k),
       minMatched: networkDefaults.min_matched,
+      minPairs,
     };
     let reduced;
     try {
@@ -502,17 +542,62 @@ const METHODS = {
       release(view);
       throw error;
     }
+
+    // Group sizes by display position, and which group each position shows.
+    const members = new Uint32Array(n).fill(1);
+    if (groups) {
+      // `spectra` is ascending, so a group's number is its representative's place in it.
+      const groupOf = new Map(Array.from(spectra, (spectrum, k) => [spectrum, k]));
+      groups.of = permutation.map((spectrum) => groupOf.get(spectrum));
+      groups.of.forEach((k, display) => {
+        members[display] = groups.offsets[k + 1] - groups.offsets[k];
+      });
+    }
     analyses.set(analysisId, {
       view, reduced, coverage, n, order, metric: name, msLevel: level, level: view.levelJson(), users: 0,
+      // A copy: the one returned is transferred away.
+      permutation: permutation.slice(), groups, mergeRtWindow: window,
     });
 
     const overview = reduced.takeOverview();
     const degree = reduced.degree();
     const histogram = reduced.histogram();
     return {
-      value: { level, metric: name, n, order, permutation, size, overview, degree, histogram },
-      transfer: [permutation.buffer, overview.buffer, degree.buffer, histogram.buffer],
+      value: {
+        level, metric: name, n, order, permutation, size, overview, degree, histogram, minMatched: minPairs, members,
+      },
+      transfer: [permutation.buffer, overview.buffer, degree.buffer, histogram.buffer, members.buffer],
     };
+  },
+
+  members(op, { analysisId, display }) {
+    const { n, permutation, groups } = analysis(analysisId);
+    if (!isIndex(display) || display >= n) throw new Error('The requested spectrum is outside the matrix.');
+    let value;
+    if (groups) {
+      const k = groups.of[display];
+      value = groups.members.slice(groups.offsets[k], groups.offsets[k + 1]);
+    } else {
+      value = Uint32Array.of(permutation[display]);
+    }
+    return { value, transfer: [value.buffer] };
+  },
+
+  topPairs(op, { analysisId, filter }) {
+    const { view, reduced } = analysis(analysisId);
+    const { minScore, minMatched, minRtDelta, minMzDelta, limit } = filter;
+    const words = reduced.topPairs(
+      view, Number(minScore) || 0, toCount(minMatched), Number(minRtDelta) || 0, Number(minMzDelta) || 0,
+      toCount(limit),
+    );
+    const scores = new Float32Array(words.buffer, words.byteOffset, words.length);
+    const value = Array.from({ length: words.length / 4 }, (_, k) => ({
+      a: words[4 * k],
+      b: words[4 * k + 1],
+      score: scores[4 * k + 2],
+      matched: words[4 * k + 3],
+    }));
+    return { value };
   },
 
   async tile(op, { analysisId, row, col, rows, cols }) {
@@ -623,6 +708,36 @@ const METHODS = {
     return { value, transfer: Object.values(value).map((column) => column.buffer) };
   },
 
+  features(op, { rtWindow }) {
+    const found = dataset().features(Number(rtWindow));
+    const precursorMz = found.precursorMz();
+    const charge = found.charge();
+    const polarity = found.polarity();
+    const rtApex = found.rtApex();
+    const apexIntensity = found.apexIntensity();
+    const blankIntensity = found.blankIntensity();
+    const foldChange = found.foldChange();
+    const offsets = found.offsets();
+    const scans = found.scans();
+    const bestScan = found.bestScan();
+    found.free();
+    const known = (value) => (Number.isNaN(value) ? null : value);
+    const features = Array.from(precursorMz, (mz, id) => ({
+      id,
+      precursorMz: mz,
+      charge: charge[id],
+      polarity: polarity[id],
+      rtApex: rtApex[id],
+      apexIntensity: apexIntensity[id],
+      blankIntensity: known(blankIntensity[id]),
+      foldChange: known(foldChange[id]),
+      // A copy: cloning a view would copy the whole column for every feature.
+      scans: scans.slice(offsets[id], offsets[id + 1]),
+      bestScan: bestScan[id],
+    }));
+    return { value: { features }, transfer: features.map((feature) => feature.scans.buffer) };
+  },
+
   rawSpectrum(op, { index }) {
     const run = dataset();
     if (!isIndex(index)) throw new Error('The spectrum index is not valid.');
@@ -636,6 +751,14 @@ const METHODS = {
     const value = { index: chromatogram.index(), rt: chromatogram.rt(), intensity: chromatogram.intensity() };
     chromatogram.free();
     return { value, transfer: [value.index.buffer, value.rt.buffer, value.intensity.buffer] };
+  },
+
+  findSpectra(op, { fragments, losses, precursor, da, ppm, minRelative }) {
+    const value = dataset().findSpectra(
+      Float64Array.from(fragments), Float64Array.from(losses), precursor ?? undefined, Number(da), Number(ppm),
+      Number(minRelative),
+    );
+    return { value, transfer: [value.buffer] };
   },
 
   /** Without a dataset the library is only checked, not kept. */
@@ -751,23 +874,6 @@ const METHODS = {
       intensity: entries.intensity(libraryIndex),
     };
     return { value: pairValue(result, a, b) };
-  },
-
-  async libraryExport(op) {
-    const run = dataset();
-    const found = hits;
-    if (!found) throw new Error('Run a library search first.');
-    const total = found.count();
-    let start = 0;
-    do {
-      // A search or library load that finished meanwhile has freed these.
-      if (hits !== found) throw new Error('The search results changed. Export them again.');
-      const end = Math.min(start + EXPORT_HITS, total);
-      await op.emit(found.csv(run, start, end));
-      op.progress('export', end, total);
-      start = end;
-    } while (start < total);
-    return {};
   },
 };
 

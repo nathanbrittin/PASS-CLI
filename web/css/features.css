@@ -1,0 +1,78 @@
+/* Features tab and the printable run report. */
+
+.features { display: flex; flex-direction: column; gap: 0.5rem; min-width: 0; container: features / inline-size; }
+.features > p,
+.features > .toolbar,
+.features > .notice { margin: 0; }
+.features > .toolbar input[type="number"] { width: 8rem; }
+.features > .toolbar .field:has(input[type="search"]) { flex: 1 1 14rem; }
+.features-next { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.5rem 1rem; }
+.features-next p { margin: 0; }
+.features-compounds .table-scroll { max-height: 14rem; }
+
+.features-split { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.75rem; min-width: 0; }
+.features-table.vtable { height: 26rem; min-width: 0; }
+.features-sort { display: inline; padding: 0; border: 0; border-radius: 0; background: none; font-weight: 700; }
+th[aria-sort="ascending"] .features-sort::after { content: " \25B2"; font-size: 0.7em; }
+th[aria-sort="descending"] .features-sort::after { content: " \25BC"; font-size: 0.7em; }
+
+.features-evidence {
+  min-width: 0;
+  padding: 0.6rem 0.8rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 0.6rem;
+}
+.features-evidence > * { margin: 0 0 0.5rem; }
+.features-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.5rem; }
+.features-head h3 { margin: 0; }
+.features-evidence .features-open { display: flex; }
+.features-review [aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); font-weight: 700; }
+.features-evidence .plot { height: 15rem; }
+.features-facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.1rem 0.75rem; font-size: 0.85rem; }
+.features-facts dd { overflow-wrap: anywhere; }
+.features-scans { max-height: 12rem; overflow: auto; margin: 0.25rem 0; padding: 0.15rem; list-style: none; font-size: 0.85rem; }
+.features-scans li { margin-bottom: 0.25rem; overflow-wrap: anywhere; }
+
+/* Same condition as the fixed application shell in app.css. */
+@media (min-width: 60rem) and (min-height: 38rem) {
+  #features-view { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+  .features { flex: 1 1 0; min-height: 0; }
+  .features > * { flex: none; }
+  .features > .features-split { flex: 1 1 0; min-height: 22rem; grid-template-rows: minmax(0, 1fr); }
+  .features > .features-split.has-evidence { min-height: 30rem; grid-template-rows: minmax(10rem, 2fr) minmax(0, 3fr); }
+  .features-table.vtable { height: auto; min-height: 0; }
+  .features-evidence { min-height: 0; overflow: auto; }
+}
+
+/* Table and evidence side by side when there is room for both. */
+@container features (min-width: 68rem) {
+  .features > .features-split.has-evidence { grid-template-columns: minmax(0, 1fr) 28rem; grid-template-rows: minmax(0, 1fr); }
+}
+
+/* The report is on the page only while it is printed, see views/report.js. */
+.run-report { display: none; }
+
+@media print {
+  html:has(> body.printing-report) { color-scheme: light; background: #fff; }
+  @page { size: landscape; margin: 12mm; }
+  body.printing-report {
+    display: block;
+    height: auto;
+    overflow: visible;
+    padding: 0;
+    background: #fff;
+  }
+  body.printing-report > *:not(.run-report) { display: none !important; }
+  body.printing-report > .run-report { display: block; font-size: 9pt; }
+  .run-report,
+  .run-report * { color: #000; }
+  .run-report h1 { font-size: 15pt; }
+  .run-report h2 { font-size: 11pt; margin: 10pt 0 4pt; break-after: avoid; }
+  .run-report dl { display: grid; grid-template-columns: auto 1fr; gap: 1pt 8pt; margin: 4pt 0; }
+  .run-report table { width: 100%; margin: 4pt 0; font-size: 7.5pt; }
+  .run-report th,
+  .run-report td { border: 0.5pt solid #888; padding: 1pt 3pt; vertical-align: top; overflow-wrap: anywhere; }
+  .run-report thead th { position: static; background: #fff; }
+  .run-report tr { break-inside: avoid; }
+}

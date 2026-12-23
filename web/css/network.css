@@ -1,0 +1,71 @@
+/* Network tab. The workbench, sidebar and toolbar classes come from app.css. */
+
+#network-view .workarea { display: flex; flex-direction: column; overflow: auto; }
+#network-view .workarea > * { flex: none; }
+#network-view .toolbar { margin: 0; }
+#network-view .sidebar form { display: flex; flex-direction: column; gap: 0.5rem; }
+#network-view .sidebar-section > :not(summary) { margin-bottom: 0.5rem; }
+#network-view .sidebar .field input,
+#network-view .sidebar .field select { width: 100%; }
+#network-view .sidebar .button-group,
+.network-exports { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+
+.network-found { list-style: none; padding: 0; margin: 0; max-height: 14rem; overflow: auto; }
+.network-found button { width: 100%; text-align: left; overflow-wrap: anywhere; margin-bottom: 0.25rem; }
+
+/* A definite height, so that a long neighbour list scrolls instead of stretching the plot. */
+#network-view .network-main {
+  height: 34rem;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(15rem, 20rem);
+  grid-template-rows: minmax(0, 1fr);
+  gap: 0.75rem;
+}
+/* In the app shell (app.css) the plot fills the work area; the tables are reached by scrolling it. */
+@media (min-width: 60rem) and (min-height: 38rem) {
+  #network-view .network-main { height: max(28rem, 100% - 6rem); }
+}
+.network-stage { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.network-canvas-box { position: relative; flex: 1 1 0; min-height: 14rem; }
+.network-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  background: var(--surface);
+  touch-action: none;
+  cursor: grab;
+}
+.network-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.75rem; font-size: 0.85rem; margin-top: 0.4rem; }
+.network-bar { width: 10rem; height: 0.8rem; }
+.network-swatch { width: 0.8rem; height: 0.8rem; border-radius: 50%; }
+.network-stage .readout { margin: 0.25rem 0 0; min-height: 2.6rem; max-height: 2.6rem; overflow: auto; font-size: 0.875rem; }
+.network-stage .help { margin: 0; }
+
+.network-details { min-height: 0; overflow: auto; font-size: 0.9rem; overflow-wrap: anywhere; }
+.network-details h3 { margin: 0.75rem 0 0.35rem; }
+.network-details h3:first-child { margin-top: 0; }
+.network-details dl { display: grid; grid-template-columns: auto 1fr; gap: 0.15rem 0.75rem; margin: 0; }
+.network-details ul { list-style: none; padding: 0; margin: 0; }
+.network-details li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.15rem 0.5rem;
+  padding: 0.35rem 0;
+  border-bottom: 1px solid var(--border);
+}
+.network-details li span { flex-basis: 100%; }
+.network-members { display: flex; flex-wrap: wrap; gap: 0.25rem; }
+
+@media (max-width: 64rem) {
+  #network-view .network-main {
+    height: auto;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 32rem auto;
+  }
+  .network-details { max-height: 20rem; }
+}

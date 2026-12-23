@@ -5,7 +5,7 @@ import { ready, wasm, describeError } from './wasm.js';
 function scoreBlock(job) {
   const result = wasm.scoreBlock(
     job.a, job.b, job.aStart, job.bStart, job.metric, job.level, job.n, job.overviewPx, job.degreeMinScore,
-    job.floor, job.topK, job.minMatched,
+    job.floor, job.topK, job.minMatched, job.minPairs,
   );
   return { value: result, transfer: [result.buffer] };
 }

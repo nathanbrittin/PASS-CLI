@@ -13,11 +13,11 @@ use mzdata::{
         mzml::{MzMLParserState, MzMLReader},
         DetailLevel,
     },
-    meta::MSDataFileMetadata,
+    meta::{ComponentType, MSDataFileMetadata},
     params::ControlledVocabulary,
     spectrum::{
-        bindata::BinaryCompressionType, ArrayType, BinaryDataArrayType, DataArray, MultiLayerSpectrum, ScanPolarity,
-        SignalContinuity,
+        bindata::BinaryCompressionType, ArrayType, BinaryDataArrayType, DataArray, IsolationWindow, MultiLayerSpectrum,
+        ScanPolarity, SignalContinuity, SpectrumDescription,
     },
 };
 use std::{
@@ -291,6 +291,65 @@ fn instrument_model(metadata: &impl MSDataFileMetadata) -> Option<String> {
     })
 }
 
+/// Instrument configurations whose last mass analyzer, the one that records the
+/// spectrum, is an ion trap.
+fn ion_trap_configurations(metadata: &impl MSDataFileMetadata) -> Vec<u32> {
+    // Ion trap and its narrower terms: linear, quadrupole, axial and radial ejection.
+    const ION_TRAPS: [u32; 5] = [1_000_078, 1_000_082, 1_000_083, 1_000_264, 1_000_291];
+    metadata
+        .instrument_configurations()
+        .iter()
+        .filter(|(_, configuration)| {
+            configuration
+                .components
+                .iter()
+                .filter(|c| c.component_type == ComponentType::Analyzer)
+                .max_by_key(|c| c.order)
+                .is_some_and(|c| {
+                    c.params.iter().any(|p| {
+                        p.controlled_vocabulary == Some(ControlledVocabulary::MS)
+                            && p.accession.is_some_and(|a| ION_TRAPS.contains(&a))
+                    })
+                })
+        })
+        .map(|(&id, _)| id)
+        .collect()
+}
+
+/// Thermo names the analyzer in the filter string (`ITMS`, `FTMS`); otherwise
+/// the instrument configuration of the scan says what recorded it.
+fn ion_trap(description: &SpectrumDescription, traps: &[u32]) -> bool {
+    let scan = description.acquisition.first_scan();
+    let scan_params = scan.and_then(|s| s.params.as_deref()).into_iter().flatten();
+    let filter = description
+        .params
+        .iter()
+        .chain(scan_params)
+        .find(|p| p.name == "filter string")
+        .map(|p| p.value.to_string());
+    match filter {
+        Some(filter) if filter.contains("ITMS") => true,
+        Some(filter) if filter.contains("FTMS") => false,
+        _ => scan.is_some_and(|s| traps.contains(&s.instrument_configuration_id)),
+    }
+}
+
+/// Bounds of the isolation window, if the file gives a usable one.
+fn isolation_bounds(window: &IsolationWindow) -> Option<[f32; 2]> {
+    let (target, low, high) = (window.target, window.lower_bound, window.upper_bound);
+    if !(target > 0.0 && low > 0.0 && high > low && high.is_finite()) {
+        return None;
+    }
+    // Some converters write the limits themselves where the offsets belong,
+    // which arrives here as `target - limit` and `target + limit`.
+    let (below, above) = (target - low, high - target);
+    if below > target / 2.0 && below <= target && above >= target {
+        Some([below, above])
+    } else {
+        Some([low, high])
+    }
+}
+
 fn parse_spectra<R: Read>(input: R, sink: &mut dyn FnMut(RawSpectrum) -> Result<()>) -> Result<Parsed> {
     let mut reader: MzMLReader<R> =
         guard(|| MzMLReader::with_buffer_capacity_and_detail_level(input, BUFFER_BYTES, DetailLevel::Lazy))?;
@@ -299,6 +358,7 @@ fn parse_spectra<R: Read>(input: R, sink: &mut dyn FnMut(RawSpectrum) -> Result<
     }
     let declared = reader.spectrum_count_hint();
     let instrument = instrument_model(&reader);
+    let traps = ion_trap_configurations(&reader);
 
     let mut stats = ReadStats::default();
     let mut found = 0u32;
@@ -318,7 +378,7 @@ fn parse_spectra<R: Read>(input: R, sink: &mut dyn FnMut(RawSpectrum) -> Result<
             stats.other_level += 1;
             continue;
         }
-        let raw = convert(index, spectrum).map_err(Error::Format)?;
+        let raw = convert(index, spectrum, &traps).map_err(Error::Format)?;
         if raw.mz.is_empty() {
             stats.empty += 1;
         } else {
@@ -336,7 +396,7 @@ fn parse_spectra<R: Read>(input: R, sink: &mut dyn FnMut(RawSpectrum) -> Result<
 }
 
 /// A spectrum without peaks has empty `mz` and `intensity`.
-fn convert(index: u32, spectrum: MultiLayerSpectrum) -> std::result::Result<RawSpectrum, String> {
+fn convert(index: u32, spectrum: MultiLayerSpectrum, traps: &[u32]) -> std::result::Result<RawSpectrum, String> {
     let description = spectrum.description;
     let fail = |reason: String| format!("spectrum {index} ({}): {reason}", description.id);
 
@@ -403,6 +463,8 @@ fn convert(index: u32, spectrum: MultiLayerSpectrum) -> std::result::Result<RawS
         rt_s: (description.acquisition.start_time() * 60.0) as f32,
         precursor_mz,
         charge,
+        isolation: precursor.and_then(|p| isolation_bounds(&p.isolation_window)),
+        ion_trap: ion_trap(&description, traps),
         polarity,
         tic,
         bpi,

@@ -48,3 +48,15 @@ jobs:
           targets: wasm32-unknown-unknown
       - run: cargo install wasm-bindgen-cli --version 0.2.130 --locked
       - run: bash web/build.sh
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check JavaScript syntax
+        run: |
+          # `node --check file.js` accepts broken ES modules; checking as a module does not.
+          for f in web/js/*.js web/js/views/*.js web/js/workers/*.js tools/*.mjs; do
+            node --input-type=module --check < "$f" || { echo "syntax error in $f"; exit 1; }
+          done
+      - name: Collector tests
+        working-directory: collector
+        run: node --test

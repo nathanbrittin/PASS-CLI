@@ -1,26 +1,36 @@
-// Page controller: file choice, settings, loading, analysis and result views.
-import { Engine, MAX_CLUSTER_SPECTRA, METRICS } from './engine.js';
+// Page controller: file choice, settings, loading, sessions, the workflow tabs and the views on them.
+import { annotations } from './annotations.js';
+import { bus } from './bus.js';
 import { createExample } from './demo.js';
+import { Engine } from './engine.js';
+import { review } from './review.js';
+import { applySession, createSession, mismatches, parseSession } from './session.js';
 import { usage } from './telemetry.js';
+import { CompareView } from './views/compare.js';
 import { Explorer } from './views/explorer.js';
 import { setupExports } from './views/export.js';
-import { HeatmapView } from './views/heatmap.js';
-import { HistogramView } from './views/histogram.js';
-import { LIBRARY_FILE, LibraryPanel } from './views/library.js';
+import { FeaturesView } from './views/features.js';
+import { LIBRARY_FILE, LibraryView } from './views/library.js';
 import { MirrorDialog } from './views/mirror.js';
 import { NetworkView } from './views/network.js';
+import { Plot } from './views/plot.js';
 import { SettingsForm } from './views/settings.js';
-import { $, formatCount, h, metricLabel, setupTabs } from './views/util.js';
+import { $, fileStem, formatCount, h, saveBlob, setupTabs } from './views/util.js';
 
-const VERSION = '2.1.1';
-/** Longest side of the pooled overview image. */
-const OVERVIEW_SIDE = 2048;
+const VERSION = '3.0.0';
 const STAGES = {
   read: 'Reading file', score: 'Scoring spectrum pairs', cluster: 'Clustering', search: 'Searching library', export: 'Writing export',
 };
 const RUN_FILE = /\.mzml(\.gz)?$/i;
 /** Formats people commonly try that msconvert turns into mzML. */
 const CONVERTIBLE = /\.(mzxml|mzdata|raw|d|wiff2?|lcd|qgd|baf|tdf|yep|cdf)$/i;
+/** MS2 tolerances offered as one-click presets. */
+const MS2_PRESETS = {
+  high: { 'ms2.tolerance.da': 0.01, 'ms2.tolerance.ppm': 10 },
+  trap: { 'ms2.tolerance.da': 0.35, 'ms2.tolerance.ppm': 0 },
+};
+/** MS2 tolerances from this width up are ion-trap ones; narrower ones miss most ion-trap matches. */
+const ION_TRAP_MIN_DA = 0.1;
 
 const state = {
   engine: null,
@@ -32,28 +42,40 @@ const state = {
   counted: new WeakSet(),
   /** {dataset, params, file, blank} of the last successful load. */
   loaded: null,
-  analysis: null,
-  lut: null,
+  /** "Open another" shows the file form again while a run stays loaded. */
+  choosing: false,
   busy: false,
   /** A network threshold change is rescoring the level. */
   rescoring: false,
+  /** Set while the ion-trap preset is in the form: `file` it was chosen for, null until one is read. */
+  trap: null,
+  /** The preset was taken back for a new file, which the overview of that file has to say. */
+  toleranceReset: false,
+  /** A session that was opened and waits for its run. */
+  session: null,
+  /** Library provenance of candidates restored from a session, while they are still shown. */
+  restoredLibrary: null,
+  /** Settings as they were before a session was opened, while it still waits. */
+  settingsBefore: null,
 };
 
 const elements = {
   file: $('#file'), blank: $('#blank'), blankClear: $('#blank-clear'), drop: $('#drop-zone'),
-  load: $('#load'), example: $('#example'), reload: $('#reload'),
-  level: $('#level'), metric: $('#metric'), order: $('#order'), run: $('#run'),
-  colormap: $('#colormap'), hide: $('#hide'), hideMax: $('#hide-max'),
+  load: $('#load'), example: $('#example'), reload: $('#reload'), openAnother: $('#open-another'),
+  resolutionApply: $('#resolution-apply'), sessionOpen: $('#session-open'), sessionSave: $('#session-save'),
+  sessionFile: $('#session-file'),
 };
 
 let settings;
-let heatmap;
+let compare;
 let network;
-let histogram;
-let mirror;
 let explorer;
+let features;
 let library;
-let selectResultTab;
+/** TIC plot of the overview, and the acquisition index of each of its points. */
+let preview;
+let previewScans = [];
+let selectTab;
 let stage = '';
 
 function showError(error) {
@@ -92,12 +114,22 @@ function updateControls() {
   elements.load.disabled = !ready || !state.file;
   elements.example.disabled = !ready;
   elements.reload.disabled = !ready;
-  elements.run.disabled = !ready || !state.loaded;
+  elements.resolutionApply.disabled = !ready;
+  elements.sessionOpen.disabled = !ready;
+  elements.sessionSave.disabled = !ready || !state.loaded;
+  $('#session-apply').disabled = !ready;
+  elements.openAnother.disabled = state.busy;
   elements.file.disabled = state.busy;
   elements.blank.disabled = state.busy;
-  for (const button of document.querySelectorAll('[data-export], [data-figure]')) button.disabled = working;
+  const compared = Boolean(compare?.current());
+  for (const button of document.querySelectorAll('[data-export], [data-figure]')) button.disabled = working || !compared;
+  $('#export-menu [data-report]').disabled = working || !state.loaded?.dataset.run.ms2;
+  $('#export-note').hidden = compared;
   for (const input of document.querySelectorAll('#network-form input')) input.disabled = state.busy;
+  compare?.setBusy(working);
   library?.setBusy(working);
+  features?.setBusy(working);
+  updateTabs();
 }
 
 function setRescoring(active) {
@@ -115,6 +147,7 @@ async function runTask(label, task) {
   stage = '';
   clearError();
   updateControls();
+  $('#progress-label').textContent = label;
   $('#progress-bar').removeAttribute('value');
   $('#progress-percent').textContent = '';
   $('#progress').hidden = false;
@@ -131,11 +164,64 @@ async function runTask(label, task) {
   }
 }
 
+/** Why a tab cannot be used, as `[short, long]`, or null if it can. */
+function tabBlocker(name) {
+  if (name === 'data') return null;
+  if (!state.loaded) return ['needs a run', 'Open a run on the Data tab first.'];
+  const { levels, run } = state.loaded.dataset;
+  if (name === 'features' && !run.ms2) return ['no MS2', 'Features are built from MS2 spectra, and this run has none.'];
+  if (name === 'compare' && !levels[1]?.n && !levels[2]?.n) {
+    return ['no spectra', 'This run has no MS1 or MS2 spectra with peaks to compare.'];
+  }
+  if (name === 'network' && !compare.current()) return ['compare first', 'Compare spectra on the Compare tab first.'];
+  return null;
+}
+
+function updateTabs() {
+  for (const tab of $('#app-tabs').children) {
+    const blocker = tabBlocker(tab.id.slice('tab-'.length));
+    tab.setAttribute('aria-disabled', String(Boolean(blocker)));
+    tab.title = blocker?.[1] ?? '';
+    const why = tab.querySelector('.tab-why');
+    if (why) why.textContent = blocker ? `(${blocker[0]})` : '';
+  }
+  for (const button of document.querySelectorAll('[data-goto]')) button.disabled = Boolean(tabBlocker(button.dataset.goto));
+  if ($('#app-tabs [aria-selected="true"]').getAttribute('aria-disabled') === 'true') showTab('data');
+}
+
+function onTab(tab) {
+  if (tab.id === 'tab-explore') {
+    usage.feature('explorer');
+  } else if (tab.id === 'tab-network') {
+    usage.feature('network');
+    network.compute();
+  }
+}
+
+/** Bring a workflow tab to the front. Returns false if it cannot be used yet. */
+function showTab(name) {
+  const tab = $(`#tab-${name}`);
+  if (tab.getAttribute('aria-disabled') === 'true') return false;
+  selectTab(tab);
+  onTab(tab);
+  return true;
+}
+
+/** The Data tab shows the file form or the run overview; the header names a loaded run. */
+function layoutData() {
+  const { loaded, choosing } = state;
+  $('#open-card').hidden = Boolean(loaded) && !choosing;
+  $('#open-cancel').hidden = !loaded;
+  $('#overview').hidden = !loaded || choosing;
+  $('#run-chip').hidden = !loaded;
+  elements.openAnother.hidden = !loaded;
+}
+
 /** What to tell someone who offers a file that cannot be opened as a run. */
 function unsupported(name) {
   const convert = `msconvert "${name}" --mzML --filter "peakPicking vendor msLevel=1-"`;
   if (LIBRARY_FILE.test(name)) {
-    return `"${name}" is a spectral library. Open an mzML run first, then load the library in the Library search tab.`;
+    return `"${name}" is a spectral library. Open an mzML run first, then load the library in the Annotate tab.`;
   }
   if (CONVERTIBLE.test(name)) {
     return `PASS does not read "${name}". Convert it to mzML with ProteoWizard msconvert:\n${convert}`;
@@ -163,6 +249,9 @@ function setFiles(files) {
   updateControls();
 }
 
+/** Whether two picks are of the same file on disk. */
+const sameFile = (a, b) => a.name === b.name && a.size === b.size && a.lastModified === b.lastModified;
+
 function setBlank(file) {
   state.blank = file;
   elements.blankClear.hidden = !file;
@@ -179,19 +268,37 @@ function chooseBlank(file) {
   setBlank(file);
 }
 
-/** Offer a reload when the settings or blank no longer match the loaded data. */
+/** Offer a reload when the settings or blank no longer match the loaded data, and mark the preset in use. */
 function updateStale() {
   const loaded = state.loaded;
-  const params = settings?.validate();
+  const params = settings.validate();
   $('#settings-stale').hidden = !loaded
     || (loaded.blank === state.blank && (!params || JSON.stringify(params) === JSON.stringify(loaded.params)));
+  for (const button of document.querySelectorAll('[data-preset]')) {
+    button.setAttribute('aria-pressed', String(Boolean(settings.defaults) && settings.matches(MS2_PRESETS[button.dataset.preset])));
+  }
 }
 
-function clearResults() {
-  state.analysis = null;
-  heatmap.clear();
-  network.clear();
-  $('#results').hidden = true;
+/** Six significant digits hide the f32 round-off of the parameters. */
+const short = (value) => String(Number(value.toPrecision(6)));
+
+/** Warn when the MS2 tolerance does not suit the analyser the file records, in either direction. */
+function updateResolutionWarning() {
+  const { dataset, params } = state.loaded;
+  const { run } = dataset;
+  const { da, ppm } = params.ms2.tolerance;
+  const trap = run.lowResolutionMs2;
+  const wrong = Boolean(run.ms2) && (trap ? da < ION_TRAP_MIN_DA : da >= ION_TRAP_MIN_DA);
+  $('#resolution-warning').hidden = !wrong;
+  if (!wrong) return;
+  const read = `read with a tolerance of ${short(da)} Da (${short(ppm)} ppm)`;
+  $('#resolution-title').textContent = trap ? 'Ion-trap (low-resolution) MS2.' : 'Wide MS2 tolerance.';
+  $('#resolution-text').textContent = trap
+    ? `The MS2 spectra of this run were recorded in an ion trap, but were ${read}. Most true fragment matches are missed, so scores, networks and library search are unreliable.`
+    : `The file does not record an ion trap for its MS2 spectra, but they were ${read}. Unrelated fragments can match by chance, so scores, networks and library search can be too high. Keep it only if you know the fragments are low resolution.`;
+  elements.resolutionApply.textContent = trap
+    ? 'Use ion-trap tolerance (0.35 Da) and read again'
+    : 'Use high-resolution tolerance (0.01 Da) and read again';
 }
 
 /** The category of a failed load for usage statistics; the message itself is never sent. */
@@ -202,9 +309,22 @@ function loadOutcome({ message }) {
   return 'other';
 }
 
+/** Take back an ion-trap preset chosen for another file, so that it is not applied to this one unseen. */
+function resetCarriedTolerance(file) {
+  const chosenFor = state.trap?.file;
+  if (!chosenFor || sameFile(chosenFor, file) || !settings.matches(MS2_PRESETS.trap)) return;
+  const { da, ppm } = settings.defaults.ms2.tolerance;
+  settings.assign({ 'ms2.tolerance.da': Number(short(da)), 'ms2.tolerance.ppm': Number(short(ppm)) });
+  state.trap = null;
+  state.toleranceReset = true;
+}
+
 async function load(file, blank) {
+  resetCarriedTolerance(file);
   const params = settings.validate();
   if (!params) {
+    showTab('data');
+    $('#settings-card').open = true;
     showError(new Error('Some settings are invalid. Correct the highlighted fields and try again.'));
     settings.focusFirstError();
     return;
@@ -229,19 +349,166 @@ async function load(file, blank) {
     const { ms1, ms2, compressed, profile, polarity, instrument } = dataset.run;
     usage.load({ outcome: 'ok', sizeBytes: file.size, ms1, ms2, gzip: compressed, profile, polarity, instrument });
   }
-  clearResults();
+  compare.clear();
+  network.clear();
   explorer.clear();
   library.clear();
+  // Provenance restored from a session belongs to the run it was restored on.
+  state.restoredLibrary = null;
+  features.clear();
+  preview.setData(null);
+  // Review marks belong to one run; reading it again with other settings keeps them.
+  if (state.loaded && !sameFile(state.loaded.file, file)) review.clear();
+  if (state.trap) state.trap = settings.matches(MS2_PRESETS.trap) ? { file } : null;
+  if (state.toleranceReset) {
+    const { da, ppm } = params.ms2.tolerance;
+    dataset.warnings = [...dataset.warnings,
+      `The ion-trap preset was chosen for the previous file, so the MS2 tolerance was returned to ${short(da)} Da (${short(ppm)} ppm) for this one.`];
+    state.toleranceReset = false;
+  }
+  if (!state.session) $('#session-note').hidden = true;
+  dataset.params = params;
   state.loaded = { dataset, params, file, blank };
+  state.choosing = false;
+  layoutData();
+  showOverview();
+  updateResolutionWarning();
   updateStale();
   updateControls();
-  showSummary();
+  showTab('data');
+  $('#summary-title').focus({ preventScroll: true });
+  $('#summary-title').scrollIntoView({ block: 'nearest' });
   try {
+    compare.setDataset(dataset);
     const scans = await explorer.setDataset(dataset);
-    if (scans) library.setDataset(dataset, scans);
+    if (scans) {
+      library.setDataset(dataset, scans);
+      previewScans = explorer.ms1;
+      preview.setData(explorer.traceData('tic'));
+      $('#tic-card').hidden = !previewScans.length;
+      // After the library view, which drops the candidates of the previous run.
+      await resumeSession();
+      // Resuming a session may have read the file again.
+      if (state.loaded.dataset === dataset) await features.setDataset(dataset);
+    }
   } catch (error) {
     if (error.name !== 'AbortError') showError(error);
   }
+}
+
+/** Say where an opened session stands; `apply` offers to put it on a run it was not saved for. */
+function showSessionNote(message, apply = false) {
+  $('#session-text').textContent = message;
+  $('#session-apply').hidden = !apply;
+  $('#session-discard').textContent = state.session ? 'Discard session' : 'Dismiss';
+  $('#session-note').hidden = false;
+}
+
+/**
+ * Put the waiting session on the loaded run if it is the run it was saved for,
+ * or if `force`. A run read with other settings is read again first.
+ */
+async function resumeSession(force = false) {
+  const { session, loaded } = state;
+  if (!session || !loaded) return;
+  session.force ||= force;
+  const different = mismatches(session, loaded);
+  if (different.length && !session.force) {
+    const { name, ms1, ms2 } = session.file;
+    showSessionNote(`The opened session was saved for "${name}" (${formatCount(ms1)} MS1, ${formatCount(ms2)} MS2). `
+      + `The loaded run differs in ${different.join(', ')}. Open that file to restore the session. Applied to this run, `
+      + 'its candidates and review marks may land on the wrong spectra.', true);
+    return;
+  }
+  const params = settings.validate();
+  if (params && JSON.stringify(params) !== JSON.stringify(loaded.params)) {
+    // `load` comes back here once the run is read with these settings.
+    await load(loaded.file, state.blank);
+    return;
+  }
+  applySession(session);
+  state.restoredLibrary = session.library;
+  state.session = null;
+  state.settingsBefore = null;
+  const blankNote = session.blank && session.blank !== loaded.blank?.name
+    ? ` It was saved with the blank "${session.blank}": choose that file and read the run again for the same results.`
+    : '';
+  const marks = session.review.length;
+  showSessionNote(`Session restored: ${formatCount(session.annotations.length)} library candidates and `
+    + `${formatCount(marks)} review mark${marks === 1 ? '' : 's'}. The library itself is not part of a session.${blankNote}`);
+}
+
+async function openSession(file) {
+  clearError();
+  let session;
+  try {
+    session = parseSession(await file.text());
+  } catch (error) {
+    showError(error);
+    return;
+  }
+  // Kept so that rejecting or discarding the session gives the settings back.
+  state.settingsBefore ??= settings.snapshot();
+  settings.fill(session.params);
+  state.trap = null;
+  if (!settings.validate()) {
+    restoreSettings();
+    updateStale();
+    showError(new Error('The session holds invalid settings and was not opened.'));
+    return;
+  }
+  state.session = session;
+  updateStale();
+  if (state.loaded && !mismatches(session, state.loaded).length) {
+    await resumeSession();
+    return;
+  }
+  const { name, ms1, ms2 } = session.file;
+  const blankNote = session.blank ? ` and the blank "${session.blank}"` : '';
+  showSessionNote(`Session opened. Now open "${name}" (${formatCount(ms1)} MS1, ${formatCount(ms2)} MS2)${blankNote} `
+    + 'to restore it; its settings are already filled in.', Boolean(state.loaded));
+}
+
+/** Provenance of the library candidates on screen, or null. */
+const libraryProvenance = () => state.restoredLibrary ?? library.provenance();
+
+async function saveSession() {
+  const { loaded } = state;
+  if (!loaded) return;
+  const thresholds = compare.current() ? network.thresholds : null;
+  try {
+    const text = createSession(loaded, thresholds, libraryProvenance());
+    await saveBlob(`${fileStem(loaded.dataset.fileName)}_session.json`, new Blob([text], { type: 'application/json' }));
+  } catch (error) {
+    if (error.name !== 'AbortError') showError(error);
+  }
+}
+
+function setupSessions() {
+  annotations.subscribe(() => { state.restoredLibrary = null; });
+  elements.sessionOpen.addEventListener('click', () => elements.sessionFile.click());
+  elements.sessionFile.addEventListener('change', () => {
+    const [file] = elements.sessionFile.files;
+    // Cleared so that picking the same file again opens it again.
+    elements.sessionFile.value = '';
+    if (file) openSession(file);
+  });
+  elements.sessionSave.addEventListener('click', saveSession);
+  $('#session-apply').addEventListener('click', () => resumeSession(true));
+  $('#session-discard').addEventListener('click', () => {
+    if (state.session) {
+      restoreSettings();
+      updateStale();
+    }
+    state.session = null;
+    $('#session-note').hidden = true;
+  });
+}
+
+/** Undo what opening a session did to the settings form. */
+function restoreSettings() {
+  if (state.settingsBefore) settings.restore(state.settingsBefore);
+  state.settingsBefore = null;
 }
 
 function summaryCard(title, rows) {
@@ -251,7 +518,7 @@ function summaryCard(title, rows) {
 }
 
 function runCard(run) {
-  return summaryCard('Run', [
+  const rows = [
     ['Spectra', `${formatCount(run.spectra)} (${formatCount(run.ms1)} MS1, ${formatCount(run.ms2)} MS2)`],
     ['Retention time', `${run.rtMin.toFixed(2)}\u2013${run.rtMax.toFixed(2)} min`],
     ['m/z range', `${run.mzMin.toFixed(2)}\u2013${run.mzMax.toFixed(2)}`],
@@ -259,27 +526,55 @@ function runCard(run) {
     ['Data type', run.profile ? 'profile' : 'centroid or not stated'],
     ['Instrument', run.instrument ?? 'not stated'],
     ['Compression', run.compressed ? 'gzip' : 'none'],
-  ]);
+  ];
+  if (run.ms2) rows.push(['MS2 analyser', run.lowResolutionMs2 ? 'ion trap (low resolution)' : 'not an ion trap, or not stated']);
+  return summaryCard('Run', rows);
 }
 
-function showSummary() {
-  const { dataset, blank } = state.loaded;
+/** Median share of the isolation window that the precursor ion accounts for. */
+function purityText(purity) {
+  const known = purity.filter(Number.isFinite).sort();
+  if (!known.length) return 'unknown';
+  const median = (known[(known.length - 1) >> 1] + known[known.length >> 1]) / 2;
+  return `median ${Math.round(100 * median)}% (known for ${formatCount(known.length)} of ${formatCount(purity.length)})`;
+}
+
+function chargeText(charges) {
+  const counts = new Map();
+  for (const charge of charges) counts.set(charge, (counts.get(charge) ?? 0) + 1);
+  return [...counts].sort(([a], [b]) => a - b)
+    .map(([charge, n]) => `${charge || 'unknown'} (${formatCount(n)})`).join(', ');
+}
+
+function levelCard(level, info, { tolerance }) {
+  const { n, summary } = info;
+  const rows = [
+    ['Spectra', formatCount(n)],
+    ['Peaks kept', `${formatCount(summary.peaksKept)} of ${formatCount(summary.peaksIn)}`],
+    ['Sparse spectra', formatCount(summary.sparseSpectra)],
+    ['m/z tolerance', `${short(tolerance.da)} Da or ${short(tolerance.ppm)} ppm`],
+  ];
+  if (level === 2) rows.push(['Precursor charge', chargeText(info.charge)], ['Precursor purity', purityText(info.purity)]);
+  if (summary.centroidedProfile) rows.push(['Centroided from profile', formatCount(summary.centroidedProfile)]);
+  if (summary.blankRemoved) rows.push(['Blank peaks removed', formatCount(summary.blankRemoved)]);
+  if (summary.backgroundRemoved) rows.push(['Background peaks removed', formatCount(summary.backgroundRemoved)]);
+  return summaryCard(`MS${level}`, rows);
+}
+
+/** Fill the run chip and the overview of the Data tab. */
+function showOverview() {
+  const { dataset, params, blank } = state.loaded;
+  const { run } = dataset;
+  $('#run-file').textContent = dataset.fileName;
+  $('#run-file').title = dataset.fileName;
+  $('#run-counts').textContent = `${run.polarity} polarity \u00b7 ${formatCount(run.ms1)} MS1 \u00b7 ${formatCount(run.ms2)} MS2`;
   $('#summary-file').textContent = blank ? `${dataset.fileName}, blank: ${blank.name}` : dataset.fileName;
-  $('#profile-note').hidden = !dataset.run.profile;
+  $('#profile-note').hidden = !run.profile;
 
   const levels = [1, 2].filter((level) => dataset.levels[level]?.n > 0);
-  $('#summary-levels').replaceChildren(runCard(dataset.run), ...levels.map((level) => {
-    const { n, summary } = dataset.levels[level];
-    const rows = [
-      ['Spectra', formatCount(n)],
-      ['Peaks kept', `${formatCount(summary.peaksKept)} of ${formatCount(summary.peaksIn)}`],
-      ['Sparse spectra', formatCount(summary.sparseSpectra)],
-    ];
-    if (summary.centroidedProfile) rows.push(['Centroided from profile', formatCount(summary.centroidedProfile)]);
-    if (summary.blankRemoved) rows.push(['Blank peaks removed', formatCount(summary.blankRemoved)]);
-    if (summary.backgroundRemoved) rows.push(['Background peaks removed', formatCount(summary.backgroundRemoved)]);
-    return summaryCard(`MS${level}`, rows);
-  }));
+  $('#summary-levels').replaceChildren(
+    runCard(run),
+    ...levels.map((level) => levelCard(level, dataset.levels[level], params[`ms${level}`])));
 
   const warnings = [...dataset.warnings];
   if (!levels.length) warnings.push('The file contains no MS1 or MS2 spectra with peaks, so there is nothing to compare.');
@@ -288,92 +583,18 @@ function showSummary() {
   $('#warnings-title').textContent = warnings.length === 1 ? '1 warning' : `${formatCount(warnings.length)} warnings`;
   $('#warnings-list').replaceChildren(...warnings.map((warning) => h('li', {}, warning)));
 
-  elements.level.replaceChildren(...levels.map((level) =>
-    h('option', { value: level }, `MS${level} (${formatCount(dataset.levels[level].n)} spectra)`)));
-  elements.level.value = String(levels.at(-1) ?? '');
-  $('#run-form').hidden = !levels.length;
-  updateRunChoices();
-
-  $('#summary').hidden = false;
-  $('#summary-title').focus({ preventScroll: true });
-  $('#summary').scrollIntoView({ block: 'start' });
+  $('#tic-card').hidden = true;
+  $('#settings-card').open = false;
 }
 
-/** Disable choices that the selected level cannot use. */
-function updateRunChoices() {
-  const level = Number(elements.level.value);
-  const n = state.loaded?.dataset.levels[level]?.n ?? 0;
-  for (const option of elements.metric.options) option.disabled = level === 1 && option.value.startsWith('modified-');
-  if (elements.metric.selectedOptions[0]?.disabled) elements.metric.value = elements.metric.value.slice('modified-'.length);
-
-  const { options } = elements.order;
-  const notes = [];
-  for (const option of options) {
-    option.disabled = (option.value === 'precursor' && level === 1) || (option.value === 'cluster' && n > MAX_CLUSTER_SPECTRA);
-  }
-  if (n > MAX_CLUSTER_SPECTRA) notes.push(`Clustering is available for up to ${formatCount(MAX_CLUSTER_SPECTRA)} spectra.`);
-  if (level === 1) notes.push('MS1 spectra have no precursor, and modified metrics apply to MS2 only.');
-  if (elements.order.selectedOptions[0]?.disabled) elements.order.value = 'run';
-  $('#order-help').textContent = notes.join(' ');
-}
-
-async function run() {
-  if (!state.loaded) return;
-  const request = {
-    level: Number(elements.level.value),
-    metric: elements.metric.value,
-    order: elements.order.value,
-    maxSize: OVERVIEW_SIDE,
-  };
-  let analysis;
-  const done = await runTask('Scoring spectrum pairs', async () => {
-    analysis = await state.engine.analyze(request);
-  });
-  if (!done) return;
+/** A comparison succeeded on the Compare tab; the network is built from it. */
+function onAnalysis(analysis, levelInfo, lut, params) {
   usage.feature('compare');
-  if (request.order === 'cluster') usage.feature('cluster-order');
-  clearResults();
-  showResults(analysis);
-}
-
-function showResults(analysis) {
-  const { dataset, params } = state.loaded;
-  const info = dataset.levels[analysis.level];
-  state.analysis = analysis;
-
-  const pairs = (analysis.n * (analysis.n - 1)) / 2;
-  const mixed = dataset.run.polarity === 'mixed' ? ' Spectra of opposite polarity score 0.' : '';
-  $('#results-caption').textContent = `MS${analysis.level}, ${metricLabel(analysis.metric)}: ${formatCount(analysis.n)} spectra, ${formatCount(pairs)} pairs.${mixed}`;
-  $('#results').hidden = false;
-  selectResultTab($('#tab-heatmap'));
-
-  elements.hide.checked = false;
-  elements.hideMax.value = String(Math.max(20, Math.ceil(analysis.n * 0.1)));
-  $('#hide-info').textContent = '';
-  heatmap.setAnalysis(analysis, info, state.lut);
-  network.setAnalysis(analysis, info, state.lut, params.network);
-  histogram.setAnalysis(analysis, params.network.min_score);
-
-  $('#results-title').focus({ preventScroll: true });
-  $('#results').scrollIntoView({ block: 'start' });
-}
-
-function applyFilter() {
-  if (!state.analysis) return;
-  const limit = Math.floor(Number(elements.hideMax.value));
-  const valid = elements.hideMax.value.trim() !== '' && limit >= 0;
-  elements.hideMax.setAttribute('aria-invalid', String(!valid));
-  if (!valid) {
-    $('#hide-info').textContent = 'Enter a partner limit of 0 or more.';
-    return;
-  }
-  const { hidden, pooled } = heatmap.setFilter(elements.hide.checked ? limit : null);
-  let info = '';
-  if (elements.hide.checked) {
-    info = `${formatCount(hidden)} of ${formatCount(state.analysis.n)} spectra hidden. A partner is a spectrum scoring at least ${state.loaded.params.network.min_score.toFixed(2)}.`;
-    if (hidden && pooled) info += ' Pooled overview cells that also cover shown spectra still include hidden scores until you zoom in.';
-  }
-  $('#hide-info').textContent = info;
+  if (analysis.order === 'cluster') usage.feature('cluster-order');
+  network.setAnalysis(analysis, levelInfo, lut, params);
+  network.fileName = state.loaded.dataset.fileName;
+  updateControls();
+  if ($('#tab-network').getAttribute('aria-selected') === 'true') network.compute();
 }
 
 function setupFiles() {
@@ -411,16 +632,35 @@ function setupFiles() {
       return;
     }
     const dropped = [...files];
-    if (library && state.loaded && dropped.every(({ name }) => LIBRARY_FILE.test(name))) {
+    if (state.loaded && dropped.every(({ name }) => LIBRARY_FILE.test(name))) {
       clearError();
-      explorer.selectTab($('#tab-library'));
-      $('#explore').scrollIntoView({ block: 'start' });
+      showTab('annotate');
       library.load(dropped[0]);
       return;
     }
+    state.choosing = Boolean(state.loaded);
+    layoutData();
+    showTab('data');
     elements.file.value = '';
     setFiles(dropped);
     if (state.file) elements.load.focus();
+  });
+
+  elements.openAnother.addEventListener('click', () => {
+    state.choosing = true;
+    layoutData();
+    showTab('data');
+    elements.file.value = '';
+    setFiles([]);
+    elements.file.focus();
+    elements.file.click();
+  });
+  $('#open-cancel').addEventListener('click', () => {
+    state.choosing = false;
+    elements.file.value = '';
+    setFiles([]);
+    layoutData();
+    elements.openAnother.focus();
   });
 
   elements.load.addEventListener('click', () => load(state.file, state.blank));
@@ -434,111 +674,122 @@ function setupFiles() {
   elements.reload.addEventListener('click', () => load(state.loaded.file, state.blank));
 }
 
+function setupSettings() {
+  settings = new SettingsForm({
+    form: $('#settings'),
+    basic: $('#settings-basic'),
+    more: $('#settings-more'),
+    advanced: $('#settings-advanced'),
+    onChange: () => {
+      // A tolerance edited by hand is the user's own, not the preset's.
+      if (!settings.matches(MS2_PRESETS.trap)) state.trap = null;
+      updateStale();
+    },
+  });
+  const choosePreset = (name) => {
+    settings.assign(MS2_PRESETS[name]);
+    state.trap = name === 'trap' ? { file: state.loaded && !state.choosing ? state.loaded.file : null } : null;
+    updateStale();
+  };
+  $('#settings-reset').addEventListener('click', () => {
+    if (!settings.defaults) return;
+    settings.reset();
+    state.trap = null;
+    updateStale();
+  });
+  for (const button of document.querySelectorAll('[data-preset]')) {
+    button.addEventListener('click', () => choosePreset(button.dataset.preset));
+  }
+  elements.resolutionApply.addEventListener('click', () => {
+    choosePreset(state.loaded.dataset.run.lowResolutionMs2 ? 'trap' : 'high');
+    load(state.loaded.file, state.blank);
+  });
+}
+
+/** Every `.sidebar-toggle` collapses its workbench's sidebar, whichever view built it. */
+function setupSidebars() {
+  document.addEventListener('click', (event) => {
+    const button = event.target.closest('.sidebar-toggle');
+    if (!button) return;
+    const collapsed = button.closest('.workbench').classList.toggle('collapsed');
+    button.setAttribute('aria-expanded', String(!collapsed));
+    button.textContent = collapsed ? 'Show panel' : 'Hide panel';
+  });
+}
+
 async function start() {
   $('#version').textContent = VERSION;
   $('#cite-version').textContent = VERSION;
   $('#about-open').addEventListener('click', () => $('#about-dialog').showModal());
   $('#error-close').addEventListener('click', clearError);
   usage.init($('#usage'));
-  selectResultTab = setupTabs($('#result-tabs'), (tab) => {
-    if (tab.id === 'tab-network' && state.analysis) {
-      usage.feature('network');
-      network.compute();
-    } else if (tab.id === 'tab-histogram') {
-      usage.feature('histogram');
-    }
-  });
+  selectTab = setupTabs($('#app-tabs'), onTab);
+  for (const button of document.querySelectorAll('[data-goto]')) {
+    button.addEventListener('click', () => {
+      if (showTab(button.dataset.goto)) $(`#tab-${button.dataset.goto}`).focus();
+    });
+  }
+  updateTabs();
+  setupSidebars();
+  setupSettings();
   setupFiles();
-
-  settings = new SettingsForm({
-    form: $('#settings'),
-    basic: $('#settings-basic'),
-    more: $('#settings-more'),
-    advanced: $('#settings-advanced'),
-    onChange: updateStale,
-  });
-  $('#settings-reset').addEventListener('click', () => {
-    if (!settings.defaults) return;
-    settings.reset();
-    updateStale();
-  });
 
   try {
     state.engine = new Engine({ onProgress });
-    const [defaults, names] = await Promise.all([state.engine.defaultParams(), state.engine.colormaps()]);
-    settings.setDefaults(defaults);
-    elements.colormap.replaceChildren(...names.map((name) => h('option', { value: name }, name)));
-    state.lut = await state.engine.colormap(names[0]);
+    settings.setDefaults(await state.engine.defaultParams());
   } catch (error) {
     state.engine = null;
     showError(new Error(`PASS could not start. It needs a current browser with WebAssembly and module workers, and must be served over http or https. Details: ${error.message || error}`));
     return;
   }
 
-  const pair = (i, j) => mirror.open(state.analysis, i, j);
-  mirror = new MirrorDialog({ engine: state.engine, onError: showError });
-  heatmap = new HeatmapView({
-    engine: state.engine,
-    figure: $('#heatmap-figure'),
-    base: $('#heatmap-base'),
-    overlay: $('#heatmap-overlay'),
-    readout: $('#heatmap-readout'),
-    live: $('#heatmap-live'),
-    onPair: pair,
-    onError: showError,
-  });
+  const { engine } = state;
+  const mirror = new MirrorDialog({ engine, onError: showError });
+  compare = new CompareView({ root: $('#compare-view'), engine, runTask, mirror, onError: showError, onAnalysis });
   network = new NetworkView({
-    engine: state.engine,
-    onPair: pair,
+    root: $('#network-view'),
+    engine,
+    mirror,
     onError: showError,
     onPending: setRescoring,
-    onSupersede: () => { if (state.rescoring) state.engine.cancel(); },
+    onSupersede: () => { if (state.rescoring) engine.cancel(); },
   });
-  histogram = new HistogramView();
-  explorer = new Explorer({ engine: state.engine, onError: showError });
-  library = new LibraryPanel({ engine: state.engine, runTask, mirror, onError: showError });
+  explorer = new Explorer({ engine, onError: showError });
+  library = new LibraryView({ root: $('#library-view'), engine, runTask, mirror, onError: showError });
+  features = new FeaturesView({ root: $('#features-view'), engine, runTask, mirror, onError: showError });
+  preview = new Plot({
+    canvas: $('#tic-canvas'),
+    readout: $('#tic-readout'),
+    live: $('#tic-live'),
+    describe: (i) => {
+      const [{ x, y }] = preview.data.series;
+      return `${x[i].toFixed(3)} min, TIC ${y[i].toExponential(3)}`;
+    },
+    onSelect: (i) => bus.emit('show-spectrum', previewScans[i]),
+  });
   setupExports({
-    engine: state.engine,
-    current: () => state.analysis && { analysis: state.analysis, fileName: state.loaded.dataset.fileName },
-    heatmap,
+    engine,
+    current: () => {
+      const analysis = compare.current();
+      return analysis && { analysis, fileName: state.loaded.dataset.fileName };
+    },
+    levelInfo: (level) => state.loaded.dataset.levels[level],
+    provenance: libraryProvenance,
+    printReport: () => features.printReport(libraryProvenance()),
+    compare,
     network,
     runTask,
     onError: showError,
   });
-
-  elements.metric.replaceChildren(...METRICS.map((name) => h('option', { value: name }, metricLabel(name))));
-  elements.level.addEventListener('change', updateRunChoices);
-  $('#run-form').addEventListener('submit', (event) => {
-    event.preventDefault();
-    run();
-  });
-  $('#cancel').addEventListener('click', () => state.engine.cancel());
-
-  elements.colormap.addEventListener('change', async () => {
-    const name = elements.colormap.value;
-    try {
-      const lut = await state.engine.colormap(name);
-      if (elements.colormap.value !== name) return;
-      state.lut = lut;
-      if (state.analysis) {
-        heatmap.setLut(lut);
-        network.setLut(lut);
-      }
-    } catch (error) {
-      showError(error);
-    }
-  });
-  $('#trace').addEventListener('change', (event) => heatmap.setTrace(event.target.value));
-  elements.hide.addEventListener('change', applyFilter);
-  elements.hideMax.addEventListener('change', applyFilter);
-  $('#zoom-in').addEventListener('click', () => heatmap.zoom(2));
-  $('#zoom-out').addEventListener('click', () => heatmap.zoom(0.5));
-  $('#zoom-reset').addEventListener('click', () => heatmap.analysis && heatmap.reset());
+  setupSessions();
+  bus.on('show-spectrum', (index) => { if (showTab('explore')) explorer.open(index); });
+  bus.on('show-xic', (mz) => { if (showTab('explore')) explorer.showXicOf(mz); });
+  $('#cancel').addEventListener('click', () => engine.cancel());
 
   // Files and choices made before the engine was ready, or restored by the browser.
+  updateStale();
   if (elements.file.files[0]) setFiles([...elements.file.files]);
   if (elements.blank.files[0]) chooseBlank(elements.blank.files[0]);
-  heatmap.setTrace($('#trace').value);
   updateControls();
 }
 

@@ -47,6 +47,9 @@ pub struct Compound {
     pub formula: String,
     pub smiles: String,
     pub inchikey: String,
+    /// The entry's identifier in the database it comes from.
+    pub accession: String,
+    pub license: String,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -384,6 +387,9 @@ fn common_field(key: &str, value: &str, entry: &mut Entry) {
         "smiles" => fill(&mut entry.compound.smiles, value),
         // GNPS calls the InChIKey `INCHIAUX`.
         "inchikey" | "inchiaux" => fill(&mut entry.compound.inchikey, value),
+        // MassBank writes `DB#`, GNPS `SPECTRUMID`.
+        "db" | "accession" | "spectrumid" => fill(&mut entry.compound.accession, value),
+        "license" => fill(&mut entry.compound.license, value),
         "ionmode" | "ionpolarity" | "polarity" => {
             entry.ion_mode = match known(value).chars().next() {
                 Some('p' | 'P' | '+') => 1,
@@ -405,6 +411,8 @@ fn comment_fields(comment: &str, entry: &mut Entry) {
         match normalise(key).as_str() {
             "smiles" | "computedsmiles" => fill(&mut entry.compound.smiles, value),
             "inchikey" => fill(&mut entry.compound.inchikey, value),
+            "accession" => fill(&mut entry.compound.accession, value),
+            "license" => fill(&mut entry.compound.license, value),
             "parent" => entry.parent.add(value),
             _ => {}
         }
@@ -708,6 +716,70 @@ impl Hits {
         hits.sort_by_key(|h| h.query);
         hits
     }
+}
+
+/// How well one hit is supported beyond its score.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Evidence {
+    /// The score with the query reduced to the peaks that match the library
+    /// entry, so that peaks of co-isolated ions do not count against it.
+    pub reverse: f32,
+    /// Fraction of the query intensity carried by matched peaks.
+    pub explained: f32,
+}
+
+/// [`Evidence`] for each of `hits`, whose `query` indexes `queries` (the set
+/// given to [`plan`]). Cheapest when the hits of one query are consecutive.
+///
+/// # Panics
+/// If a hit indexes beyond `queries` or the library.
+pub fn evidence(
+    queries: &SpectrumSet,
+    library: &Library,
+    hits: &[Hit],
+    metric: Metric,
+    level: &LevelParams,
+) -> Vec<Evidence> {
+    let scorer = Scorer {
+        metric,
+        tolerance: level.tolerance,
+    };
+    let sum = |values: &[f32]| values.iter().map(|&v| f64::from(v)).sum::<f64>();
+    let mut scratch = Scratch::default();
+    let mut evidence = Vec::with_capacity(hits.len());
+    let (mut matched_mz, mut matched_intensity) = (Vec::new(), Vec::new());
+    for of_query in hits.chunk_by(|a, b| a.query == b.query) {
+        let q = of_query[0].query as usize;
+        let query = weigh(&queries.slice(q..q + 1), metric, level);
+        let (mz, intensity) = queries.peaks(q);
+        let total = sum(intensity);
+        for hit in of_query {
+            let e = hit.library as usize;
+            let entry = weigh(&library.spectra.slice(e..e + 1), metric, level);
+            let (_, matches) = scorer.matches(&query, 0, &entry, 0, &mut scratch);
+
+            matched_mz.clear();
+            matched_intensity.clear();
+            // Ascending by query peak, as `matches` returns them.
+            for m in &matches {
+                matched_mz.push(mz[m.a as usize]);
+                matched_intensity.push(intensity[m.a as usize]);
+            }
+            let mut matched = SpectrumSet::default();
+            matched.push(queries.meta[q], &matched_mz, &matched_intensity);
+            evidence.push(Evidence {
+                reverse: scorer
+                    .score(&weigh(&matched, metric, level), 0, &entry, 0, &mut scratch)
+                    .value,
+                explained: if total > 0.0 {
+                    (sum(&matched_intensity) / total) as f32
+                } else {
+                    0.0
+                },
+            });
+        }
+    }
+    evidence
 }
 
 /// [`plan`], [`search_block`] and [`Hits`] on the calling thread.

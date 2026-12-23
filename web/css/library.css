@@ -1,0 +1,44 @@
+/* Annotate workbench, and the attribution page of the preloaded libraries. */
+
+/* Sidebar */
+.library-bench .sidebar-section > *,
+.library-bench .sidebar-section form > *,
+.library-preloaded > * { margin: 0 0 0.5rem; }
+.library-bench .sidebar select,
+.library-bench .sidebar input[type="number"],
+.library-bench .sidebar input[type="file"] { width: 100%; }
+.library-bench .sidebar .check { display: flex; }
+.library-facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.1rem 0.6rem; font-size: 0.85rem; }
+.library-facts dd { overflow-wrap: anywhere; }
+/* The search button stays in view however long the settings above it are. */
+.library-bench .sidebar .library-run {
+  position: sticky;
+  bottom: -0.5rem;
+  margin-top: auto;
+  padding: 0.5rem 0;
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+}
+.library-run button { width: 100%; }
+
+/* Work area */
+.library-work > p,
+.library-work > .toolbar { margin: 0; }
+.library-work > .vtable { height: 24rem; }
+.library-work > .toolbar .field { flex: 1 1 14rem; }
+
+.library-selection { border-top: 1px solid var(--border); max-height: 16rem; overflow: auto; }
+.library-selection h3 { margin: 0.4rem 0; }
+.library-selection ol { margin: 0; padding-left: 1.5rem; }
+.library-selection li p { margin: 0.15rem 0; overflow-wrap: anywhere; }
+
+/* Same condition as the fixed application shell in app.css. */
+@media (min-width: 60rem) and (min-height: 38rem) {
+  .library-work > * { flex: none; }
+  .library-work > .vtable { flex: 1 1 0; height: auto; min-height: 12rem; }
+  .library-selection { max-height: 35%; }
+}
+
+/* built/attribution.html */
+.attribution main > * { max-width: 60rem; }
+.attribution section { overflow-wrap: anywhere; }

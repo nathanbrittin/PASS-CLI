@@ -6,3 +6,4 @@ config.toml
 CLAUDE.md
 .claude
 .wrangler/
+/web/libraries/built/

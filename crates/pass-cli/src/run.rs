@@ -216,6 +216,7 @@ fn write_views(config: &RunConfig, set: &SpectrumSet, level: u8, metric: Metric)
         edge_top_k: (network.top_k as usize).max(MIN_CANDIDATES),
         edge_min_matched: network.min_matched,
         degree_min_score: network.min_score,
+        min_matched: 0,
     };
     let mut analysis = analyse(set, metric, params, options);
 

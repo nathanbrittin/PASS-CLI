@@ -61,7 +61,7 @@ const NETWORK = [
     help: 'Edges are added strongest first; one that would make a cluster exceed this is skipped. 0 is no limit.' },
 ];
 
-const get = (object, path) => path.split('.').reduce((value, key) => value[key], object);
+const get = (object, path) => path.split('.').reduce((value, key) => value?.[key], object);
 function set(object, path, value) {
   const keys = path.split('.');
   const last = keys.pop();
@@ -135,14 +135,46 @@ export class SettingsForm {
   }
 
   reset() {
+    this.fill(this.defaults);
+  }
+
+  /** Show a whole parameter object, such as one from a saved session. */
+  fill(params) {
     for (const { field, path, input } of this.controls) {
-      const value = get(this.defaults, path);
-      if (field.checkbox) input.checked = value;
-      else if (field.options) input.value = value;
+      const value = get(params, path);
+      if (field.checkbox) input.checked = Boolean(value);
+      else if (field.options) input.value = value ?? '';
       // Six significant digits hide the f32 round-off of the Rust defaults.
       else input.value = value === null || value === undefined ? '' : String(Number((value * (field.scale ?? 1)).toPrecision(6)));
     }
     this.validate();
+  }
+
+  /** The raw field values, valid or not, to put back with `restore`. */
+  snapshot() {
+    return this.controls.map(({ field, input }) => (field.checkbox ? input.checked : input.value));
+  }
+
+  restore(values) {
+    this.controls.forEach(({ field, input }, i) => {
+      if (field.checkbox) input.checked = values[i];
+      else input.value = values[i];
+    });
+    this.validate();
+  }
+
+  /** Write `values` ({path: number}, in stored units) into their fields. */
+  assign(values) {
+    for (const { field, path, input } of this.controls) {
+      if (path in values) input.value = String(values[path] * (field.scale ?? 1));
+    }
+    this.validate();
+  }
+
+  /** Whether every field named in `values` holds that value. */
+  matches(values) {
+    return this.controls.every(({ field, path, input }) =>
+      !(path in values) || (input.value.trim() !== '' && Number(input.value) === values[path] * (field.scale ?? 1)));
   }
 
   /** Show errors and return the parameters, or null if anything is invalid. */
@@ -153,7 +185,10 @@ export class SettingsForm {
     for (const { field, path, input, error } of this.controls) {
       let message = '';
       if (field.checkbox) set(params, path, input.checked);
-      else if (field.options) set(params, path, input.value);
+      else if (field.options) {
+        if (!field.options.some(([value]) => value === input.value)) message = 'Choose a value.';
+        set(params, path, input.value);
+      }
       else if (input.validity.badInput) message = 'Enter a number.';
       else if (input.value.trim() === '') {
         if (field.optional) set(params, path, null);

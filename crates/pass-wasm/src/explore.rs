@@ -1,9 +1,9 @@
 //! The unprocessed spectra of a [`Session`]: scan table, single spectra,
-//! extracted ion chromatograms and the run summary. Indices are positions among
-//! the MS1 and MS2 spectra in acquisition order.
+//! extracted ion chromatograms, features and the run summary. Indices are
+//! positions among the MS1 and MS2 spectra in acquisition order.
 
 use crate::{error, Session};
-use pass_core::raw;
+use pass_core::{features, raw};
 use wasm_bindgen::prelude::*;
 
 impl Session {
@@ -102,6 +102,36 @@ impl Session {
             xic: self.raw.xic(mz, da, ppm, polarity).map_err(error)?,
         })
     }
+
+    /// See [`raw::RawStore::find_spectra`].
+    #[wasm_bindgen(js_name = findSpectra)]
+    pub fn find_spectra(
+        &self,
+        fragments: &[f64],
+        losses: &[f64],
+        precursor_mz: Option<f64>,
+        da: f64,
+        ppm: f64,
+        min_relative: f64,
+    ) -> Result<Vec<u32>, JsError> {
+        let query = raw::SpectrumQuery {
+            fragments,
+            losses,
+            precursor_mz,
+            da,
+            ppm,
+            min_relative,
+        };
+        self.raw.find_spectra(&query).map_err(error)
+    }
+
+    /// See [`features::find`]; precursors are compared with the MS1 tolerance
+    /// and `rt_window` is in minutes.
+    pub fn features(&self, rt_window: f32) -> Result<Features, JsError> {
+        Ok(Features {
+            features: features::find(&self.raw, self.params.ms1.tolerance, rt_window).map_err(error)?,
+        })
+    }
 }
 
 #[wasm_bindgen]
@@ -121,5 +151,74 @@ impl Xic {
 
     pub fn intensity(&self) -> Vec<f32> {
         self.xic.intensity.clone()
+    }
+}
+
+/// See [`features::Feature`]; one entry per feature in every column.
+#[wasm_bindgen]
+pub struct Features {
+    features: Vec<features::Feature>,
+}
+
+impl Features {
+    fn column<T>(&self, field: impl Fn(&features::Feature) -> T) -> Vec<T> {
+        self.features.iter().map(field).collect()
+    }
+}
+
+#[wasm_bindgen]
+impl Features {
+    #[wasm_bindgen(js_name = precursorMz)]
+    pub fn precursor_mz(&self) -> Vec<f32> {
+        self.column(|f| f.precursor_mz)
+    }
+
+    pub fn charge(&self) -> Vec<u8> {
+        self.column(|f| f.charge)
+    }
+
+    pub fn polarity(&self) -> Vec<i8> {
+        self.column(|f| f.polarity)
+    }
+
+    /// Minutes.
+    #[wasm_bindgen(js_name = rtApex)]
+    pub fn rt_apex(&self) -> Vec<f32> {
+        self.column(|f| f.rt_apex)
+    }
+
+    #[wasm_bindgen(js_name = apexIntensity)]
+    pub fn apex_intensity(&self) -> Vec<f32> {
+        self.column(|f| f.apex_intensity)
+    }
+
+    /// NaN without a blank value.
+    #[wasm_bindgen(js_name = blankIntensity)]
+    pub fn blank_intensity(&self) -> Vec<f32> {
+        self.column(|f| f.blank_intensity.unwrap_or(f32::NAN))
+    }
+
+    /// NaN without a fold change, infinite for an ion absent from the blank.
+    #[wasm_bindgen(js_name = foldChange)]
+    pub fn fold_change(&self) -> Vec<f32> {
+        self.column(|f| f.fold_change().unwrap_or(f32::NAN))
+    }
+
+    /// The MS2 scans of feature `k` are `scans()[offsets()[k]..offsets()[k + 1]]`.
+    pub fn offsets(&self) -> Vec<u32> {
+        let ends = self.features.iter().scan(0, |end, f| {
+            *end += f.scans.len() as u32;
+            Some(*end)
+        });
+        std::iter::once(0).chain(ends).collect()
+    }
+
+    pub fn scans(&self) -> Vec<u32> {
+        self.features.iter().flat_map(|f| f.scans.iter().copied()).collect()
+    }
+
+    #[wasm_bindgen(js_name = bestScan)]
+    pub fn best_scan(&self) -> Vec<u32> {
+        self.column(|f| f.best_scan)
     }
 }

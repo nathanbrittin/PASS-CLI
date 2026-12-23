@@ -1,0 +1,26 @@
+name: Spectral libraries
+
+# Builds the preloaded libraries on the default branch. Release tags can only
+# reuse caches made there, so without this every deployment would download about
+# 3 GB again. It also proves the build still works before a release needs it.
+on:
+  push:
+    branches: [ "master" ]
+    paths:
+      - tools/build-libraries.mjs
+      - .github/workflows/libraries.yml
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/cache@v4
+        with:
+          path: library-cache
+          key: libraries-${{ hashFiles('tools/build-libraries.mjs') }}
+      - run: node tools/build-libraries.mjs --cache library-cache

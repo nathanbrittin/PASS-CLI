@@ -1,5 +1,23 @@
 # Changelog
 
+## 3.0.0
+
+### Added
+- Tabs in workflow order (Data, Explore, Annotate, Features, Compare, Network) in a page that fills the window; small and zoomed windows scroll as before.
+- Feature table: one row per fragmented ion with its best library candidate, MS1 apex, fold change over the blank, synonym grouping by InChIKey, evidence plots, review marks with notes and CSV export.
+- Printable run report, and session files that restore settings, candidates, review marks and network thresholds for the same run, without storing spectra.
+- Library candidates and repeat-scan counts in network and spectrum exports; library provenance in the analysis record.
+- Run overview with precursor charge and purity, a TIC preview and next steps.
+- MS2 resolution presets, and a warning with a one-click fix when the MS2 tolerance does not suit the analyser, in either direction. An ion-trap preset is not carried over to the next file.
+- Search for the MS2 spectra that contain given fragments and neutral losses.
+- Preloaded public spectral libraries, downloaded from the site only when chosen; hits show accession, licence, reverse score and explained intensity.
+- Library candidates are labelled across the explorer and the comparison views.
+- Minimum matched peaks and merging of repeat MS2 scans for comparisons, a list of the top pairs, and more control over the heatmap and network.
+
+### Changed
+- The mirror plot is a docked panel instead of a window that covers the results.
+- Command-line documentation moved to `docs/CLI.md`.
+
 ## 2.1.1
 
 - The optional usage-statistics question is now a dialog answered before using the site, instead of a card below everything else. Declining leaves every feature available.

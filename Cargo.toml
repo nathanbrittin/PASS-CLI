@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/pass-core", "crates/pass-cli", "crates/pass-wasm"]
 
 [workspace.package]
-version = "2.1.1"
+version = "3.0.0"
 edition = "2021"
 license = "MIT"
 repository = "https://github.com/nathanbrittin/PASS-CLI"

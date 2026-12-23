@@ -6,54 +6,44 @@
 
 [![CI](https://img.shields.io/github/actions/workflow/status/nathanbrittin/PASS-CLI/rust.yml?label=CI)](https://github.com/nathanbrittin/PASS-CLI/actions) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE.md)
 
-**PASS** (**P**airwise **A**nalyzer for **S**pectral **S**imilarity) compares every spectrum in an LC-MS run with every other one, for MS1 and MS2. It runs as a website that does all the work inside your browser, and as a command-line tool.
+**PASS** (**P**airwise **A**nalyzer for **S**pectral **S**imilarity) is a website for looking into an LC-MS run: browse its spectra, label them with a spectral library, and compare every spectrum with every other one. All the work happens inside your browser. **Your files are never uploaded.** A [command-line tool](docs/CLI.md) does the all-vs-all comparison unattended.
 
 ![PASS web app](docs/images/pass-web.png)
 
 ## Use it in the browser
 
-Open the site, drop an `.mzML` or `.mzML.gz` file, and explore it or compare its spectra. **Your files are never uploaded**: they are read and analysed on your own computer.
+Open the site and drop an `.mzML` or `.mzML.gz` file, or choose "Try an example" to load a small synthetic run. The tabs follow the order of an analysis.
 
-- Run summary: MS levels, retention-time and m/z range, polarity, profile or centroid data, instrument
-- Raw-data explorer: TIC and base-peak chromatograms, MS1 and MS2 spectrum viewer, scan table searchable by scan number, retention time or precursor m/z
-- Extracted-ion chromatograms for several m/z values (ppm or Da), with an adduct calculator
-- Spectral library search against your own MSP or MGF file, including analog search; hits are candidates, not identifications
-- Heatmap with retention-time axes, colour bar and TIC/BPI traces; zoom to exact cells
-- Mirror plot of any pair, showing direct and precursor-shifted peak matches
-- Molecular network and score histogram
-- Ordering by retention time, precursor m/z or hierarchical clustering
-- Export of the score matrix (CSV, TSV, JSON), network (CSV, GraphML), spectrum table, chromatograms, spectra, library candidates (CSV) and figures
+| Tab | What it does |
+|---|---|
+| **Data** | Open a run and an optional blank; set preprocessing. After loading: an overview with MS levels, retention-time and m/z range, polarity, instrument, precursor charge and purity, warnings and a TIC preview |
+| **Explore** | TIC and base-peak chromatograms above an MS1/MS2 spectrum viewer; searchable scan table; extracted-ion chromatograms with an adduct calculator; search for fragments and neutral losses |
+| **Annotate** | Label MS2 spectra from your own MSP or MGF library or a preloaded public one, including analog search |
+| **Features** | "What is in my sample?": one row per fragmented ion with its best library candidate, retention time, MS1 apex intensity and fold change over the blank; grouping of synonyms, filters, evidence plots, accept/reject marks with notes, CSV |
+| **Compare** | All-vs-all heatmap with retention-time axes and traces, score histogram and a list of the top pairs; minimum matched peaks, merging of repeat scans, ordering by retention time, precursor m/z or clustering |
+| **Network** | Molecular network of the comparison, with node colouring, labels, cluster table and spectrum search |
 
-"Try an example" loads a small synthetic run if you have no file to hand.
+Clicking a pair opens its mirror plot, with direct and precursor-shifted peak matches. Matrices (CSV, TSV, JSON), networks (CSV, GraphML), tables, chromatograms, spectra, library candidates and figures can be exported. Network and spectrum exports carry the library candidates, and the analysis record names the library and search settings.
+
+**Export → Run report** prints the run, its settings, the library and the feature table (or saves them as PDF from the print dialog). **Save session** writes the settings, candidates, review marks and network thresholds to a small JSON file without any spectra; **Open session** restores them once the same mzML file is open again, and warns if it looks different.
+
+Library hits are **candidates**, not identifications: they are shown as "cand." or "analogue of" wherever a spectrum appears.
+
+**Ion-trap MS2** needs a wider tolerance than the default. Choose the ion-trap preset (0.35 Da, 0 ppm) on the Data tab. PASS warns when a file says its MS2 spectra come from an ion trap but they are read narrowly, and when other data are read with 0.1 Da or more; a preset chosen for one file is not carried to the next.
+
+A desktop window is recommended. In small, narrow or zoomed windows the page scrolls instead of filling the window.
+
+### Libraries
+
+Your own library is read in the browser and never uploaded. Preloaded public libraries are downloaded from the site itself, only when you choose one, and each hit shows its accession and licence. See [NOTICE.md](NOTICE.md).
 
 ### Usage statistics
 
 The site can optionally count which features are used and what kinds of file load. It is off unless the person who deploys the site configures a collector **and** the visitor accepts; Global Privacy Control keeps it off. Only fixed categories are sent: load outcome, ranges for file size and spectrum counts, gzip, profile and polarity, instrument family, and the names of features used. No file names, file content, results, error messages or identifiers leave the browser. What is collected, and how to run the collector, is described in [collector/README.md](collector/README.md).
 
-## Use the command line
+## Command line
 
-Download a binary from [Releases](https://github.com/nathanbrittin/PASS-CLI/releases), or build one with `cargo build --release -p pass-cli`.
-
-```sh
-pass-cli                      # answer questions interactively
-pass-cli --config run.toml    # run without questions
-pass-cli --help               # all settings
-```
-
-A minimal `run.toml`:
-
-```toml
-input = 'sample.mzML'
-output = 'results.csv'                 # csv, tsv or json
-ms1_metrics = ["cosine"]
-ms2_metrics = ["cosine", "modified-cosine"]
-network = true                         # edges CSV and GraphML
-
-[heatmap]
-format = 'png'                         # png, svg or jpeg
-```
-
-Each run writes `<output>_config.toml`, which replays it exactly.
+See [docs/CLI.md](docs/CLI.md).
 
 ## Methods
 
@@ -78,6 +68,8 @@ Each spectrum, in order:
 
 Then, for MS1 only and both optional: blank subtraction (keep a peak only if it is at least 3× the strongest matching blank peak) and removal of background ions present in a chosen fraction of spectra.
 
+The precursor purity of an MS2 spectrum is the precursor intensity divided by the total intensity in its isolation window in the preceding MS1 spectrum; it is unknown without an isolation window.
+
 ### Similarity metrics
 
 Peaks match if their m/z differ by at most `max(Da, ppm)` (default 0.01 Da or 10 ppm), one to one. All scores run from 0 to 1.
@@ -89,19 +81,33 @@ Peaks match if their m/z differ by at most `max(Da, ppm)` (default 0.01 Da or 10
 | `entropy` | Weighted spectral entropy similarity ([Li et al. 2021](https://doi.org/10.1038/s41592-021-01331-z)) |
 | `bray-curtis` | `Σ min(p, q)` on sum-normalised intensities, that is 1 − Bray-Curtis dissimilarity |
 
-For MS2, each metric has a `modified-` form that also matches peaks offset by the precursor m/z difference, as in GNPS molecular networking. `hellinger` is accepted as a name for `cosine`: with square-root intensities the two are identical.
+For MS2, each metric has a `modified-` form that also matches peaks offset by the precursor m/z difference, as in GNPS molecular networking. The offset is that m/z difference whatever the charges, so for multiply charged precursors some modified fragments are missed. `hellinger` is accepted as a name for `cosine`: with square-root intensities the two are identical.
 
 Cosine, weighted cosine and their modified forms agree with [matchms](https://github.com/matchms/matchms), and entropy with [ms_entropy](https://github.com/YuanyueLi/MSEntropy), to the 4 decimals exported.
 
 Spectra of opposite polarity, when both polarities are known, score 0 in every all-vs-all metric.
 
+### Comparisons on the website
+
+A minimum number of matched peaks can be required: pairs with fewer count as 0 in the heatmap overview, histogram and candidate lists, but not in matrix exports. Repeat MS2 scans can be merged before scoring: same polarity and charge, precursor within tolerance, retention time within 0.5 min and cosine of at least 0.9 with the group's most intense scan, which stands for the group.
+
+### Features and blank fold change
+
+A feature is one fragmented ion: MS2 scans of the same polarity and charge, with a precursor m/z within the MS1 tolerance and retention times chained within 1 min. Its apex time and intensity come from the precursor's ion chromatogram in MS1, and its candidate is the best library candidate of any of its scans. Candidates sharing the first InChIKey block count as one compound.
+
+With a blank run, the same ion is extracted from the blank's unprocessed MS1 spectra in the same time window. The fold change is the sample apex over the blank apex, infinite for an ion absent from the blank. It compares one run with one blank and is not a quantitation.
+
 ### Networks
 
 An edge needs a score of at least 0.7, at least 6 matched peaks, and each spectrum in the other's 10 best. Edges are added strongest first, skipping any that would make a cluster larger than 100.
 
+### Fragment and neutral-loss search
+
+Lists the MS2 spectra whose unprocessed peaks contain every requested fragment and neutral loss (precursor m/z minus the loss), within tolerance and above a chosen relative intensity.
+
 ### Library search
 
-MS2 spectra are compared with the entries of an MSP or MGF file, after the MS2 preprocessing below is applied to both. `cosine` and `entropy` consider entries of compatible ion mode within the precursor tolerance; `modified-cosine` and `modified-entropy` search for analogues without a precursor filter. A high score marks a candidate, not a confirmed identification.
+MS2 spectra are compared with the entries of an MSP or MGF file, after the MS2 preprocessing above is applied to both. `cosine` and `entropy` consider entries of compatible ion mode within the precursor tolerance; `modified-cosine` and `modified-entropy` search for analogues without a precursor filter. Each hit also has a reverse score, which counts only the library's peaks, and the fraction of the query intensity it explains. A high score marks a candidate, not a confirmed identification.
 
 ## Large files
 
