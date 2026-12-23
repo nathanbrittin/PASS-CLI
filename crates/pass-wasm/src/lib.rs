@@ -1,0 +1,735 @@
+//! WebAssembly bindings over `pass-core`, used only by `web/js/workers`.
+//!
+//! The core worker owns a [`Session`] (the loaded run) and one [`View`] plus
+//! [`Reduced`] per analysis. Score workers are stateless: they call
+//! [`score_block`] and [`score_tile`] on packed spectrum blocks.
+
+use pass_core::graph::{self, Edge};
+use pass_core::preprocess::{self, LevelSummary};
+use pass_core::similarity::{weigh, Scorer, Scratch, Weighted};
+use pass_core::tile::{self, ReduceOptions};
+use pass_core::{color, export, LevelParams, Metric, NetworkParams, Params, SpectrumMeta, SpectrumSet};
+use std::fmt::Display;
+use std::io::{self, Read};
+use std::rc::Rc;
+use wasm_bindgen::prelude::*;
+use wasm_bindgen::JsCast;
+
+#[wasm_bindgen]
+extern "C" {
+    /// Defined by the worker scripts. A panic aborts as an opaque trap, so this
+    /// is the only way its message reaches the caller.
+    #[wasm_bindgen(js_name = __passPanic)]
+    fn report_panic(message: &str);
+}
+
+#[wasm_bindgen(start)]
+fn start() {
+    std::panic::set_hook(Box::new(|info| {
+        console_error_panic_hook::hook(info);
+        report_panic(info.payload_as_str().unwrap_or("unknown error"));
+    }));
+}
+
+fn error(message: impl Display) -> JsError {
+    JsError::new(&message.to_string())
+}
+
+fn parse_metric(name: &str) -> Result<Metric, JsError> {
+    name.parse::<Metric>().map_err(error)
+}
+
+#[wasm_bindgen(js_name = defaultParams)]
+pub fn default_params() -> Result<String, JsError> {
+    serde_json::to_string(&Params::default()).map_err(error)
+}
+
+#[wasm_bindgen]
+pub fn version() -> String {
+    pass_core::VERSION.to_string()
+}
+
+#[wasm_bindgen]
+pub fn colormaps() -> Vec<String> {
+    color::COLORMAPS.iter().map(|name| name.to_string()).collect()
+}
+
+/// 768 bytes: 256 RGB entries.
+#[wasm_bindgen]
+pub fn colormap(name: &str) -> Result<Vec<u8>, JsError> {
+    color::lut(name)
+        .map(Vec::into_flattened)
+        .ok_or_else(|| error(format!("unknown colormap '{name}'")))
+}
+
+/// `Read` over a JavaScript function returning the next chunk of a file as a
+/// `Uint8Array`, empty at the end.
+struct ChunkReader {
+    next: js_sys::Function,
+    chunk: Vec<u8>,
+    at: usize,
+}
+
+impl ChunkReader {
+    fn new(next: js_sys::Function) -> Self {
+        Self {
+            next,
+            chunk: Vec::new(),
+            at: 0,
+        }
+    }
+}
+
+impl Read for ChunkReader {
+    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+        if self.at == self.chunk.len() {
+            let chunk: js_sys::Uint8Array = self
+                .next
+                .call0(&JsValue::NULL)
+                .map_err(|e| {
+                    let message = e.dyn_ref::<js_sys::Error>().map(|e| String::from(e.message()));
+                    io::Error::other(message.unwrap_or_else(|| "could not read the file".into()))
+                })?
+                .unchecked_into();
+            self.chunk.resize(chunk.length() as usize, 0);
+            chunk.copy_to(&mut self.chunk);
+            self.at = 0;
+        }
+        let n = out.len().min(self.chunk.len() - self.at);
+        out[..n].copy_from_slice(&self.chunk[self.at..self.at + n]);
+        self.at += n;
+        Ok(n)
+    }
+}
+
+struct Level {
+    set: Rc<SpectrumSet>,
+    labels: Vec<String>,
+    summary: LevelSummary,
+}
+
+impl Level {
+    fn new(set: SpectrumSet, summary: LevelSummary) -> Self {
+        Self {
+            labels: export::labels(&set),
+            set: Rc::new(set),
+            summary,
+        }
+    }
+
+    fn column<T>(&self, field: impl Fn(&SpectrumMeta) -> T) -> Vec<T> {
+        self.set.meta.iter().map(field).collect()
+    }
+}
+
+/// One loaded run. `level` arguments are 1 or 2.
+#[wasm_bindgen]
+pub struct Session {
+    params: Params,
+    levels: [Level; 2],
+    warnings: Vec<String>,
+}
+
+impl Session {
+    fn at(&self, level: u8) -> &Level {
+        &self.levels[usize::from(level != 1)]
+    }
+}
+
+#[wasm_bindgen]
+impl Session {
+    /// `read` and `blank` are chunk functions, see [`ChunkReader`].
+    pub fn load(
+        read: js_sys::Function,
+        blank: Option<js_sys::Function>,
+        params_json: &str,
+    ) -> Result<Session, JsError> {
+        let params: Params =
+            serde_json::from_str(params_json).map_err(|e| error(format!("invalid parameters: {e}")))?;
+        let data = preprocess::load(ChunkReader::new(read), blank.map(ChunkReader::new), &params).map_err(error)?;
+        Ok(Session {
+            params,
+            levels: [
+                Level::new(data.ms1, data.ms1_summary),
+                Level::new(data.ms2, data.ms2_summary),
+            ],
+            warnings: data.warnings,
+        })
+    }
+
+    #[wasm_bindgen(js_name = paramsJson)]
+    pub fn params_json(&self) -> Result<String, JsError> {
+        serde_json::to_string_pretty(&self.params).map_err(error)
+    }
+
+    pub fn warnings(&self) -> Vec<String> {
+        self.warnings.clone()
+    }
+
+    pub fn count(&self, level: u8) -> u32 {
+        self.at(level).set.len() as u32
+    }
+
+    pub fn labels(&self, level: u8) -> Vec<String> {
+        self.at(level).labels.clone()
+    }
+
+    /// Retention times in minutes.
+    pub fn rt(&self, level: u8) -> Vec<f32> {
+        self.at(level).column(|m| m.rt_s / 60.0)
+    }
+
+    #[wasm_bindgen(js_name = precursorMz)]
+    pub fn precursor_mz(&self, level: u8) -> Vec<f32> {
+        self.at(level).column(|m| m.precursor_mz)
+    }
+
+    pub fn charge(&self, level: u8) -> Vec<u8> {
+        self.at(level).column(|m| m.charge)
+    }
+
+    pub fn tic(&self, level: u8) -> Vec<f32> {
+        self.at(level).column(|m| m.tic)
+    }
+
+    pub fn bpi(&self, level: u8) -> Vec<f32> {
+        self.at(level).column(|m| m.bpi)
+    }
+
+    /// Peaks kept per spectrum.
+    pub fn peaks(&self, level: u8) -> Vec<u32> {
+        self.at(level).set.offsets.windows(2).map(|w| w[1] - w[0]).collect()
+    }
+
+    /// `[peaksIn, peaksKept, sparseSpectra, centroidedProfile, blankRemoved, backgroundRemoved]`
+    pub fn summary(&self, level: u8) -> Vec<f64> {
+        let s = &self.at(level).summary;
+        vec![
+            s.peaks_in as f64,
+            s.peaks_kept as f64,
+            f64::from(s.sparse_spectra),
+            f64::from(s.centroided_profile),
+            s.blank_peaks_removed as f64,
+            s.background_peaks_removed as f64,
+        ]
+    }
+
+    /// Canonical metric name, rejecting metrics that do not apply to `level`.
+    pub fn metric(&self, level: u8, name: &str) -> Result<String, JsError> {
+        let metric = parse_metric(name)?;
+        if metric.modified && level == 1 {
+            return Err(error("modified metrics need precursor masses and apply to MS2 only"));
+        }
+        Ok(metric.name().to_string())
+    }
+
+    /// Display order for `run` or `precursor`. Cluster order comes from [`Condensed`].
+    pub fn order(&self, level: u8, order: &str) -> Result<Vec<u32>, JsError> {
+        let meta = &self.at(level).set.meta;
+        let mut permutation: Vec<u32> = (0..meta.len() as u32).collect();
+        match order {
+            "run" => {}
+            "precursor" => permutation.sort_by(|&a, &b| {
+                let (a, b) = (&meta[a as usize], &meta[b as usize]);
+                a.precursor_mz
+                    .total_cmp(&b.precursor_mz)
+                    .then(a.rt_s.total_cmp(&b.rt_s))
+            }),
+            other => {
+                return Err(error(format!(
+                    "unknown order '{other}'; valid: run, precursor, cluster"
+                )))
+            }
+        }
+        Ok(permutation)
+    }
+
+    /// The level reordered for display, with what is needed to score it.
+    pub fn view(&self, level: u8, metric: &str, permutation: &[u32]) -> Result<View, JsError> {
+        let data = self.at(level);
+        let n = data.set.len();
+        if permutation.len() != n || permutation.iter().any(|&i| i as usize >= n) {
+            return Err(error("the display order does not match the loaded spectra"));
+        }
+        let identity = permutation.iter().enumerate().all(|(i, &p)| i == p as usize);
+        Ok(View {
+            original: Rc::clone(&data.set),
+            ordered: if identity {
+                Rc::clone(&data.set)
+            } else {
+                Rc::new(data.set.select(permutation))
+            },
+            labels: permutation.iter().map(|&i| data.labels[i as usize].clone()).collect(),
+            permutation: permutation.to_vec(),
+            metric: parse_metric(metric)?,
+            level: self.params.level(level).clone(),
+            degree_min_score: self.params.network.min_score,
+        })
+    }
+}
+
+fn reduce_options(
+    n: usize,
+    overview_px: usize,
+    degree_min_score: f32,
+    edge_floor: f32,
+    edge_top_k: u32,
+    edge_min_matched: u32,
+) -> ReduceOptions {
+    ReduceOptions {
+        n,
+        overview_px,
+        edge_floor,
+        edge_top_k: edge_top_k as usize,
+        edge_min_matched,
+        degree_min_score,
+    }
+}
+
+fn network_params(min_score: f32, min_matched: u32, top_k: u32, max_component: u32) -> NetworkParams {
+    NetworkParams {
+        min_score,
+        min_matched,
+        top_k,
+        max_component,
+    }
+}
+
+fn matrix_format(name: &str) -> Result<export::MatrixFormat, JsError> {
+    match name {
+        "csv" => Ok(export::MatrixFormat::Csv),
+        "tsv" => Ok(export::MatrixFormat::Tsv),
+        "json" => Ok(export::MatrixFormat::Json),
+        other => Err(error(format!("unknown matrix format '{other}'"))),
+    }
+}
+
+fn written(write: impl FnOnce(&mut Vec<u8>) -> io::Result<()>) -> Result<Vec<u8>, JsError> {
+    let mut out = Vec::new();
+    write(&mut out).map_err(error)?;
+    Ok(out)
+}
+
+/// One level in display order. Every index is a display position.
+#[wasm_bindgen]
+pub struct View {
+    original: Rc<SpectrumSet>,
+    ordered: Rc<SpectrumSet>,
+    permutation: Vec<u32>,
+    /// Display order.
+    labels: Vec<String>,
+    metric: Metric,
+    level: LevelParams,
+    degree_min_score: f32,
+}
+
+impl View {
+    fn check(&self, i: u32) -> Result<usize, JsError> {
+        let i = i as usize;
+        if i < self.ordered.len() {
+            Ok(i)
+        } else {
+            Err(error("spectrum index out of range"))
+        }
+    }
+}
+
+#[wasm_bindgen]
+impl View {
+    #[wasm_bindgen(js_name = levelJson)]
+    pub fn level_json(&self) -> Result<String, JsError> {
+        serde_json::to_string(&self.level).map_err(error)
+    }
+
+    /// Flat `[start, end, start, end, ...]`.
+    pub fn blocks(&self, max_spectra: u32) -> Vec<u32> {
+        tile::blocks(&self.ordered, max_spectra.max(1) as usize)
+            .into_iter()
+            .flat_map(|r| [r.start as u32, r.end as u32])
+            .collect()
+    }
+
+    #[wasm_bindgen(js_name = blockBytes)]
+    pub fn block_bytes(&self, start: u32, end: u32) -> Result<Vec<u8>, JsError> {
+        let (start, end) = (start as usize, end as usize);
+        if start > end || end > self.ordered.len() {
+            return Err(error("spectrum block out of range"));
+        }
+        Ok(self.ordered.slice(start..end).to_bytes())
+    }
+
+    /// The `edge_*` arguments say which candidate network edges to retain, see
+    /// [`ReduceOptions`]; they must match those given to [`score_block`].
+    pub fn reducer(&self, overview_px: u32, edge_floor: f32, edge_top_k: u32, edge_min_matched: u32) -> Reducer {
+        let n = self.ordered.len();
+        let non_empty: Vec<bool> = self.ordered.offsets.windows(2).map(|w| w[1] > w[0]).collect();
+        let options = reduce_options(
+            n,
+            overview_px as usize,
+            self.degree_min_score,
+            edge_floor,
+            edge_top_k,
+            edge_min_matched,
+        );
+        Reducer {
+            accumulator: tile::Accumulator::new(options, &non_empty),
+            n,
+        }
+    }
+
+    pub fn pair(&self, i: u32, j: u32) -> Result<Pair, JsError> {
+        self.check(i)?;
+        self.check(j)?;
+        let weighted = weigh(&self.ordered.select(&[i, j]), self.metric, &self.level);
+        let scorer = Scorer {
+            metric: self.metric,
+            tolerance: self.level.tolerance,
+        };
+        let (score, matches) = scorer.matches(&weighted, 0, &weighted, 1, &mut Scratch::default());
+        Ok(Pair {
+            score: score.value,
+            matched: score.matched,
+            a: matches.iter().map(|m| m.a).collect(),
+            b: matches.iter().map(|m| m.b).collect(),
+            shifted: matches.iter().map(|m| u8::from(m.shifted)).collect(),
+        })
+    }
+
+    pub fn label(&self, i: u32) -> Result<String, JsError> {
+        Ok(self.labels[self.check(i)?].clone())
+    }
+
+    /// Retention time in minutes.
+    pub fn rt(&self, i: u32) -> Result<f32, JsError> {
+        Ok(self.ordered.meta[self.check(i)?].rt_s / 60.0)
+    }
+
+    #[wasm_bindgen(js_name = precursorMz)]
+    pub fn precursor_mz(&self, i: u32) -> Result<f32, JsError> {
+        Ok(self.ordered.meta[self.check(i)?].precursor_mz)
+    }
+
+    pub fn mz(&self, i: u32) -> Result<Vec<f32>, JsError> {
+        Ok(self.ordered.peaks(self.check(i)?).0.to_vec())
+    }
+
+    pub fn intensity(&self, i: u32) -> Result<Vec<f32>, JsError> {
+        Ok(self.ordered.peaks(self.check(i)?).1.to_vec())
+    }
+
+    #[wasm_bindgen(js_name = matrixBegin)]
+    pub fn matrix_begin(&self, format: &str) -> Result<Vec<u8>, JsError> {
+        let format = matrix_format(format)?;
+        written(|out| export::matrix_begin(out, format, &self.labels))
+    }
+
+    /// `values` holds whole rows starting at `first_row`.
+    #[wasm_bindgen(js_name = matrixRows)]
+    pub fn matrix_rows(&self, format: &str, first_row: u32, values: &[f32]) -> Result<Vec<u8>, JsError> {
+        let format = matrix_format(format)?;
+        written(|out| export::matrix_rows(out, format, &self.labels, first_row as usize, values))
+    }
+
+    #[wasm_bindgen(js_name = matrixEnd)]
+    pub fn matrix_end(&self, format: &str) -> Result<Vec<u8>, JsError> {
+        let format = matrix_format(format)?;
+        written(|out| export::matrix_end(out, format))
+    }
+
+    /// Network edges as `edges-csv` or GraphML.
+    #[wasm_bindgen(js_name = edgesExport)]
+    pub fn edges_export(
+        &self,
+        reduced: &Reduced,
+        graphml: bool,
+        min_score: f32,
+        min_matched: u32,
+        top_k: u32,
+        max_component: u32,
+    ) -> Result<Vec<u8>, JsError> {
+        let params = network_params(min_score, min_matched, top_k, max_component);
+        let mut edges = graph::network(&reduced.candidates, reduced.n, &params);
+        // Back to run indices, so node labels match the other exports.
+        for e in &mut edges {
+            let (a, b) = (self.permutation[e.a as usize], self.permutation[e.b as usize]);
+            (e.a, e.b) = (a.min(b), a.max(b));
+        }
+        edges.sort_unstable_by_key(|e| (e.a, e.b));
+        written(|out| {
+            if graphml {
+                export::graphml(out, &self.original, &edges)
+            } else {
+                export::edges_csv(out, &self.original, &edges)
+            }
+        })
+    }
+
+    #[wasm_bindgen(js_name = spectraCsv)]
+    pub fn spectra_csv(&self) -> Result<Vec<u8>, JsError> {
+        written(|out| export::spectra_csv(out, &self.original))
+    }
+}
+
+#[wasm_bindgen]
+pub struct Pair {
+    score: f32,
+    matched: u32,
+    a: Vec<u32>,
+    b: Vec<u32>,
+    shifted: Vec<u8>,
+}
+
+#[wasm_bindgen]
+impl Pair {
+    pub fn score(&self) -> f32 {
+        self.score
+    }
+
+    pub fn matched(&self) -> u32 {
+        self.matched
+    }
+
+    pub fn a(&self) -> Vec<u32> {
+        self.a.clone()
+    }
+
+    pub fn b(&self) -> Vec<u32> {
+        self.b.clone()
+    }
+
+    pub fn shifted(&self) -> Vec<u8> {
+        self.shifted.clone()
+    }
+}
+
+/// Merges the [`score_block`] results of one analysis.
+#[wasm_bindgen]
+pub struct Reducer {
+    accumulator: tile::Accumulator,
+    n: usize,
+}
+
+#[wasm_bindgen]
+impl Reducer {
+    pub fn add(&mut self, result: &[u8]) -> Result<(), JsError> {
+        let result = tile::BlockResult::from_bytes(result)
+            .ok_or_else(|| error("a calculation worker returned malformed data"))?;
+        self.accumulator.add(&result);
+        Ok(())
+    }
+
+    pub fn finish(self) -> Reduced {
+        let analysis = self.accumulator.finish();
+        Reduced {
+            n: self.n,
+            overview: analysis.overview,
+            candidates: analysis.candidates,
+            degree: analysis.degree,
+            histogram: analysis.histogram,
+        }
+    }
+}
+
+#[wasm_bindgen]
+pub struct Reduced {
+    n: usize,
+    overview: Vec<f32>,
+    candidates: Vec<Edge>,
+    degree: Vec<u32>,
+    histogram: Vec<u64>,
+}
+
+#[wasm_bindgen]
+impl Reduced {
+    /// Moves the overview out; only the UI needs it.
+    #[wasm_bindgen(js_name = takeOverview)]
+    pub fn take_overview(&mut self) -> Vec<f32> {
+        std::mem::take(&mut self.overview)
+    }
+
+    pub fn degree(&self) -> Vec<u32> {
+        self.degree.clone()
+    }
+
+    pub fn histogram(&self) -> Vec<f64> {
+        self.histogram.iter().map(|&count| count as f64).collect()
+    }
+
+    pub fn network(&self, min_score: f32, min_matched: u32, top_k: u32, max_component: u32) -> Network {
+        let params = network_params(min_score, min_matched, top_k, max_component);
+        let edges = graph::network(&self.candidates, self.n, &params);
+        Network {
+            layout: graph::layout(self.n, &edges),
+            edges,
+        }
+    }
+}
+
+#[wasm_bindgen]
+pub struct Network {
+    layout: graph::Layout,
+    edges: Vec<Edge>,
+}
+
+#[wasm_bindgen]
+impl Network {
+    pub fn nodes(&self) -> Vec<u32> {
+        self.layout.nodes.clone()
+    }
+
+    pub fn x(&self) -> Vec<f32> {
+        self.layout.x.clone()
+    }
+
+    pub fn y(&self) -> Vec<f32> {
+        self.layout.y.clone()
+    }
+
+    #[wasm_bindgen(js_name = edgeA)]
+    pub fn edge_a(&self) -> Vec<u32> {
+        self.edges.iter().map(|e| e.a).collect()
+    }
+
+    #[wasm_bindgen(js_name = edgeB)]
+    pub fn edge_b(&self) -> Vec<u32> {
+        self.edges.iter().map(|e| e.b).collect()
+    }
+
+    #[wasm_bindgen(js_name = edgeScore)]
+    pub fn edge_score(&self) -> Vec<f32> {
+        self.edges.iter().map(|e| e.score).collect()
+    }
+
+    #[wasm_bindgen(js_name = edgeMatched)]
+    pub fn edge_matched(&self) -> Vec<u16> {
+        self.edges.iter().map(|e| e.matched).collect()
+    }
+}
+
+/// Strict upper triangle of a level's score matrix, filled tile by tile.
+#[wasm_bindgen]
+pub struct Condensed {
+    n: usize,
+    values: Vec<f32>,
+}
+
+#[wasm_bindgen]
+impl Condensed {
+    #[wasm_bindgen(constructor)]
+    pub fn new(n: u32) -> Result<Condensed, JsError> {
+        let n = n as usize;
+        if n > graph::MAX_CLUSTER_SPECTRA {
+            return Err(error(format!(
+                "cluster order is limited to {} spectra and this level has {n}; choose run or precursor order",
+                graph::MAX_CLUSTER_SPECTRA
+            )));
+        }
+        Ok(Condensed {
+            n,
+            values: vec![0.0; n * n.saturating_sub(1) / 2],
+        })
+    }
+
+    /// `values` is a row-major tile `cols` wide whose top-left cell is `(row, col)`.
+    pub fn add(&mut self, row: u32, col: u32, cols: u32, values: &[f32]) {
+        let n = self.n;
+        for (i, scores) in (row as usize..n).zip(values.chunks_exact(cols.max(1) as usize)) {
+            // Offset of (i, i + 1) in the triangle.
+            let start = i * (2 * n - i - 1) / 2;
+            for (j, &score) in (col as usize..n).zip(scores) {
+                if j > i {
+                    self.values[start + j - i - 1] = score;
+                }
+            }
+        }
+    }
+
+    /// Leaf order of the clustering.
+    pub fn order(self) -> Vec<u32> {
+        if self.n < 2 {
+            (0..self.n as u32).collect()
+        } else {
+            graph::cluster_order(self.n, &self.values)
+        }
+    }
+}
+
+fn decode(block: &[u8], metric: Metric, level: &LevelParams) -> Result<Weighted, JsError> {
+    let set = SpectrumSet::from_bytes(block).ok_or_else(|| error("a calculation worker received malformed data"))?;
+    Ok(weigh(&set, metric, level))
+}
+
+fn scoring(metric: &str, level_json: &str) -> Result<(Scorer, LevelParams), JsError> {
+    let metric = parse_metric(metric)?;
+    let level: LevelParams = serde_json::from_str(level_json).map_err(error)?;
+    Ok((
+        Scorer {
+            metric,
+            tolerance: level.tolerance,
+        },
+        level,
+    ))
+}
+
+/// Reduced scores of block `a` against block `b`; `b` is absent when the two
+/// blocks are the same.
+#[wasm_bindgen(js_name = scoreBlock)]
+#[allow(clippy::too_many_arguments)]
+pub fn score_block(
+    a: &[u8],
+    b: Option<Vec<u8>>,
+    a_start: u32,
+    b_start: u32,
+    metric: &str,
+    level_json: &str,
+    n: u32,
+    overview_px: u32,
+    degree_min_score: f32,
+    edge_floor: f32,
+    edge_top_k: u32,
+    edge_min_matched: u32,
+) -> Result<Vec<u8>, JsError> {
+    let (scorer, level) = scoring(metric, level_json)?;
+    let a = decode(a, scorer.metric, &level)?;
+    let b = b.map(|b| decode(&b, scorer.metric, &level)).transpose()?;
+    let options = reduce_options(
+        n as usize,
+        overview_px as usize,
+        degree_min_score,
+        edge_floor,
+        edge_top_k,
+        edge_min_matched,
+    );
+    let b = b.as_ref().unwrap_or(&a);
+    Ok(tile::score_block(&scorer, &a, a_start as usize, b, b_start as usize, &options).to_bytes())
+}
+
+#[wasm_bindgen]
+pub struct TileScores {
+    tile: tile::Tile,
+}
+
+#[wasm_bindgen]
+impl TileScores {
+    #[wasm_bindgen(js_name = takeValues)]
+    pub fn take_values(&mut self) -> Vec<f32> {
+        std::mem::take(&mut self.tile.values)
+    }
+
+    #[wasm_bindgen(js_name = takeMatched)]
+    pub fn take_matched(&mut self) -> Vec<u16> {
+        std::mem::take(&mut self.tile.matched)
+    }
+}
+
+/// Exact scores of every spectrum of `a` against every spectrum of `b`; `b` is
+/// absent when the two blocks are the same.
+#[wasm_bindgen(js_name = scoreTile)]
+pub fn score_tile(a: &[u8], b: Option<Vec<u8>>, metric: &str, level_json: &str) -> Result<TileScores, JsError> {
+    let (scorer, level) = scoring(metric, level_json)?;
+    let a = decode(a, scorer.metric, &level)?;
+    let b = b.map(|b| decode(&b, scorer.metric, &level)).transpose()?;
+    Ok(TileScores {
+        tile: tile::score_tile(&scorer, &a, b.as_ref().unwrap_or(&a)),
+    })
+}

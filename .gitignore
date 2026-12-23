@@ -1,4 +1,7 @@
 /target
+/web/pkg
+/dist
 config.toml
+*_config.toml
 CLAUDE.md
 .claude

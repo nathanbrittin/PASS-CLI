@@ -1,0 +1,31 @@
+[package]
+name = "pass-cli"
+description = "All-vs-all spectral similarity for LC-MS mzML files"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "pass-cli"
+path = "src/main.rs"
+
+[dependencies]
+pass-core.workspace = true
+serde.workspace = true
+toml = "0.9"
+rayon = "1.10"
+# fontconfig-dlopen: no link-time fontconfig dependency on Linux.
+plotters = { version = "0.3.7", default-features = false, features = [
+    "bitmap_backend",
+    "bitmap_encoder",
+    "svg_backend",
+    "ttf",
+    "fontconfig-dlopen",
+] }
+# Embeds the heatmap raster in SVG as one image instead of one element per pixel.
+plotters-svg = { version = "0.3.7", features = ["bitmap_encoder"] }
+
+[dev-dependencies]
+serde_json.workspace = true
+tempfile = "3"

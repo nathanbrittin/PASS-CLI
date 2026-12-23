@@ -1,0 +1,17 @@
+[package]
+name = "pass-wasm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+pass-core.workspace = true
+serde_json.workspace = true
+# Must equal the version of the wasm-bindgen CLI that generates web/pkg.
+wasm-bindgen = "=0.2.130"
+js-sys = "0.3"
+console_error_panic_hook = "0.1"

@@ -1,0 +1,15 @@
+[package]
+name = "pass-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+colorous = "1"
+# Pure-Rust zlib: no C toolchain or CMake needed, and it builds for wasm32.
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+kodama = "0.3"
+mzdata = { version = "0.71", default-features = false, features = ["mzml", "miniz_oxide", "numpress"] }
+serde.workspace = true
+serde_json.workspace = true

@@ -1,0 +1,335 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="All-vs-all spectral similarity for LC-MS mzML files, computed entirely in your browser. Nothing is uploaded.">
+  <title>PASS: Pairwise Analyzer for Spectral Similarity</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="css/app.css">
+  <script type="module" src="js/app.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="brand">
+      <img src="favicon.svg" alt="" width="36" height="36">
+      <div>
+        <h1>PASS</h1>
+        <p>Pairwise Analyzer for Spectral Similarity</p>
+      </div>
+    </div>
+    <nav aria-label="Project">
+      <button type="button" id="about-open" class="ghost">Methods &amp; privacy</button>
+      <a href="https://github.com/nathanbrittin/PASS-CLI" rel="noopener noreferrer" target="_blank">GitHub</a>
+    </nav>
+  </header>
+
+  <main id="main" tabindex="-1">
+    <noscript><p class="notice error">PASS needs JavaScript and WebAssembly to run.</p></noscript>
+    <div id="error" class="notice error" role="alert" hidden>
+      <p id="error-text"></p>
+      <button type="button" id="error-close" class="ghost">Dismiss</button>
+    </div>
+
+    <section class="card" aria-labelledby="start-title">
+      <h2 id="start-title">Open an LC-MS run</h2>
+      <p class="lede">Compare every spectrum with every other: heatmap, mirror plots, molecular network and text exports.</p>
+      <label id="drop-zone" class="drop-zone">
+        <input type="file" id="file" class="sr-only" accept=".mzml,.mzML,.gz">
+        <span class="drop-title">Drop an .mzML or .mzML.gz file here</span>
+        <span class="drop-sub">or click to choose a file</span>
+        <span id="file-name" class="drop-file"></span>
+      </label>
+      <div class="start-row">
+        <div class="field">
+          <label for="blank">Blank run (optional)</label>
+          <input type="file" id="blank" accept=".mzml,.mzML,.gz" aria-describedby="blank-help">
+          <span id="blank-help" class="help">Removes MS1 ions that are also present in this blank.</span>
+          <button type="button" id="blank-clear" class="ghost small" hidden>Remove blank</button>
+        </div>
+        <div class="start-actions">
+          <button type="button" id="load" class="primary" disabled>Load file</button>
+          <button type="button" id="example" disabled>Try an example</button>
+        </div>
+      </div>
+      <p class="privacy"><strong>Your data stays on this computer.</strong> Files are read and analysed inside your browser; nothing is uploaded.</p>
+    </section>
+
+    <section class="card" aria-labelledby="settings-title">
+      <div class="card-head">
+        <h2 id="settings-title">Settings</h2>
+        <button type="button" id="settings-reset" class="ghost small">Reset to defaults</button>
+      </div>
+      <p id="settings-stale" class="notice warn" hidden>
+        Settings have changed since the file was read.
+        <button type="button" id="reload" class="small">Read the file again</button>
+      </p>
+      <form id="settings" novalidate>
+        <div id="settings-basic"></div>
+        <details id="settings-advanced">
+          <summary>Advanced settings</summary>
+          <div id="settings-more"></div>
+        </details>
+      </form>
+    </section>
+
+    <section id="summary" class="card" aria-labelledby="summary-title" hidden>
+      <h2 id="summary-title" tabindex="-1">Loaded run</h2>
+      <p id="summary-file" class="lede"></p>
+      <div id="summary-levels" class="level-cards"></div>
+      <details id="warnings" class="notice warn" hidden>
+        <summary id="warnings-title"></summary>
+        <ul id="warnings-list"></ul>
+      </details>
+      <form id="run-form" class="toolbar">
+        <div class="field">
+          <label for="level">MS level</label>
+          <select id="level"></select>
+        </div>
+        <div class="field">
+          <label for="metric">Similarity metric</label>
+          <select id="metric"></select>
+        </div>
+        <div class="field">
+          <label for="order">Spectrum order</label>
+          <select id="order" aria-describedby="order-help">
+            <option value="run">Run order (retention time)</option>
+            <option value="precursor">Precursor m/z</option>
+            <option value="cluster">Hierarchical clustering</option>
+          </select>
+        </div>
+        <button type="submit" id="run" class="primary">Compare spectra</button>
+      </form>
+      <p id="order-help" class="help"></p>
+    </section>
+
+    <section id="results" class="card" aria-labelledby="results-title" hidden>
+      <div class="card-head">
+        <div>
+          <h2 id="results-title" tabindex="-1">Results</h2>
+          <p id="results-caption" class="help"></p>
+        </div>
+        <div class="results-tools">
+          <div class="field inline">
+            <label for="colormap">Colours</label>
+            <select id="colormap"></select>
+          </div>
+          <details id="export-menu" class="menu">
+            <summary>Export</summary>
+            <div class="menu-list">
+              <p class="menu-title">Data</p>
+              <button type="button" data-export="matrix-csv">Score matrix (CSV)</button>
+              <button type="button" data-export="matrix-tsv">Score matrix (TSV)</button>
+              <button type="button" data-export="matrix-json">Score matrix (JSON)</button>
+              <button type="button" data-export="edges-csv">Network edges (CSV)</button>
+              <button type="button" data-export="graphml">Network (GraphML)</button>
+              <button type="button" data-export="spectra-csv">Spectrum table (CSV)</button>
+              <button type="button" data-export="params-json">Analysis record (JSON)</button>
+              <p class="menu-title">Figures</p>
+              <button type="button" data-figure="heatmap">Heatmap (PNG)</button>
+              <button type="button" data-figure="network">Network (PNG)</button>
+            </div>
+          </details>
+        </div>
+      </div>
+
+      <div class="tabs" role="tablist" aria-label="Result views">
+        <button type="button" role="tab" id="tab-heatmap" aria-controls="panel-heatmap" aria-selected="true">Heatmap</button>
+        <button type="button" role="tab" id="tab-network" aria-controls="panel-network" aria-selected="false" tabindex="-1">Network</button>
+        <button type="button" role="tab" id="tab-histogram" aria-controls="panel-histogram" aria-selected="false" tabindex="-1">Score histogram</button>
+      </div>
+
+      <div id="panel-heatmap" role="tabpanel" aria-labelledby="tab-heatmap">
+        <div class="toolbar">
+          <div class="field inline">
+            <label for="trace">Trace</label>
+            <select id="trace">
+              <option value="tic">Total ion current (TIC)</option>
+              <option value="bpi">Base peak intensity (BPI)</option>
+            </select>
+          </div>
+          <label class="check"><input type="checkbox" id="hide"> Hide promiscuous spectra</label>
+          <div class="field inline">
+            <label for="hide-max">with more than</label>
+            <input type="number" id="hide-max" min="0" step="1" aria-label="Hide spectra with more than this many similar partners" aria-describedby="hide-info">
+            <span>similar partners</span>
+          </div>
+          <div class="button-group" role="group" aria-label="Heatmap zoom">
+            <button type="button" id="zoom-in" aria-label="Zoom in">+</button>
+            <button type="button" id="zoom-out" aria-label="Zoom out">&minus;</button>
+            <button type="button" id="zoom-reset">Reset view</button>
+          </div>
+        </div>
+        <p id="hide-info" class="help" aria-live="polite"></p>
+        <div id="heatmap-figure" class="figure">
+          <div class="canvas-stack">
+            <canvas id="heatmap-base"></canvas>
+            <canvas id="heatmap-overlay" tabindex="0" role="application" aria-label="Similarity heatmap" aria-describedby="heatmap-help"></canvas>
+          </div>
+        </div>
+        <p id="heatmap-readout" class="readout">Point at a cell to read its score.</p>
+        <p id="heatmap-help" class="help">Scroll or pinch to zoom, drag to pan, Shift-drag to zoom to a box, click a cell for its mirror plot. Keyboard: arrow keys move the cursor (Shift moves faster), + and &minus; zoom, 0 resets, Enter opens the mirror plot.</p>
+        <p id="heatmap-live" class="sr-only" aria-live="polite"></p>
+      </div>
+
+      <div id="panel-network" role="tabpanel" aria-labelledby="tab-network" hidden>
+        <form id="network-form" class="toolbar" novalidate>
+          <div class="field">
+            <label for="net-score">Minimum score</label>
+            <input type="number" id="net-score" min="0" max="1" step="0.01">
+          </div>
+          <div class="field">
+            <label for="net-matched">Minimum matched peaks</label>
+            <input type="number" id="net-matched" min="0" step="1">
+          </div>
+          <div class="field">
+            <label for="net-topk">Top K neighbours</label>
+            <input type="number" id="net-topk" min="1" step="1">
+          </div>
+          <div class="field">
+            <label for="net-component">Largest cluster (0 = no limit)</label>
+            <input type="number" id="net-component" min="0" step="1">
+          </div>
+          <div class="button-group" role="group" aria-label="Network zoom">
+            <button type="button" id="net-zoom-in" aria-label="Zoom in">+</button>
+            <button type="button" id="net-zoom-out" aria-label="Zoom out">&minus;</button>
+            <button type="button" id="net-fit">Fit</button>
+          </div>
+        </form>
+        <p id="network-status" class="help" aria-live="polite"></p>
+        <div class="network-layout">
+          <div class="network-stage">
+            <canvas id="network-canvas" tabindex="0" role="application" aria-label="Molecular network" aria-describedby="network-help"></canvas>
+          </div>
+          <aside id="network-details" class="details-pane" aria-label="Selected spectrum" aria-live="polite"></aside>
+        </div>
+        <div id="network-legend" class="legend">
+          <span>Node colour: retention time</span>
+          <span id="legend-low"></span>
+          <canvas id="legend-bar" width="256" height="1" aria-hidden="true"></canvas>
+          <span id="legend-high"></span>
+          <span>Thicker, darker edges have higher scores.</span>
+        </div>
+        <p id="network-readout" class="readout">Point at a node or edge for details.</p>
+        <p id="network-help" class="help">Scroll or pinch to zoom, drag to pan, click a node to list its neighbours or an edge for its mirror plot. Keyboard: arrow keys pan, + and &minus; zoom, 0 fits. The edge list below gives keyboard access to every comparison.</p>
+        <details id="edge-list">
+          <summary>Edge list</summary>
+          <div class="table-scroll">
+            <table>
+              <caption id="edge-caption" class="help"></caption>
+              <thead><tr><th scope="col">Scan A</th><th scope="col">Scan B</th><th scope="col">Score</th><th scope="col">Matched</th><th scope="col"><span class="sr-only">Action</span></th></tr></thead>
+              <tbody id="edge-rows"></tbody>
+            </table>
+          </div>
+        </details>
+      </div>
+
+      <div id="panel-histogram" role="tabpanel" aria-labelledby="tab-histogram" hidden>
+        <div class="toolbar">
+          <label class="check"><input type="checkbox" id="hist-log" checked> Logarithmic counts</label>
+        </div>
+        <div class="figure">
+          <canvas id="histogram-canvas" role="img" aria-label="Histogram of pair scores"></canvas>
+        </div>
+        <p id="histogram-readout" class="readout">Scores of all distinct spectrum pairs, in 50 equal bins.</p>
+        <details>
+          <summary>Table of bins</summary>
+          <div class="table-scroll">
+            <table>
+              <thead><tr><th scope="col">Score range</th><th scope="col">Pairs</th></tr></thead>
+              <tbody id="histogram-rows"></tbody>
+            </table>
+          </div>
+        </details>
+      </div>
+    </section>
+  </main>
+
+  <div id="progress" class="progress-panel" hidden>
+    <p id="progress-label" role="status"></p>
+    <progress id="progress-bar" max="1" aria-label="Progress"></progress>
+    <span id="progress-percent" aria-hidden="true"></span>
+    <button type="button" id="cancel">Cancel</button>
+  </div>
+
+  <dialog id="pair-dialog" aria-labelledby="pair-title">
+    <div class="dialog-head">
+      <h2 id="pair-title">Mirror plot</h2>
+      <form method="dialog"><button class="ghost">Close</button></form>
+    </div>
+    <p id="pair-summary" aria-live="polite"></p>
+    <div id="pair-plot" class="pair-plot"></div>
+    <div class="toolbar">
+      <button type="button" id="pair-svg">Save as SVG</button>
+    </div>
+    <details>
+      <summary>Matched peaks</summary>
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th scope="col">m/z (top)</th><th scope="col">m/z (bottom)</th><th scope="col">Difference (Da)</th><th scope="col">Match type</th></tr></thead>
+          <tbody id="pair-rows"></tbody>
+        </table>
+      </div>
+    </details>
+  </dialog>
+
+  <dialog id="confirm-dialog" aria-labelledby="confirm-title">
+    <h2 id="confirm-title">Large file</h2>
+    <p id="confirm-text"></p>
+    <form method="dialog" class="toolbar">
+      <button value="cancel">Cancel</button>
+      <button value="ok" class="primary">Continue</button>
+    </form>
+  </dialog>
+
+  <dialog id="about-dialog" aria-labelledby="about-title">
+    <div class="dialog-head">
+      <h2 id="about-title">Methods &amp; privacy</h2>
+      <form method="dialog"><button class="ghost">Close</button></form>
+    </div>
+
+    <h3>Privacy</h3>
+    <p>Your files are opened and analysed entirely inside this browser tab, using WebAssembly. Nothing from your files is uploaded, and results are saved only when you choose to export them. The site sets no cookies, has no analytics and loads nothing from third parties; its Content Security Policy blocks requests to other origins. The server that hosts these static pages may log ordinary page requests, as any web server does.</p>
+
+    <h3>Preprocessing</h3>
+    <p>MS1 and MS2 spectra are handled separately, each with its own settings. Empty spectra and other MS levels are skipped. Each spectrum is cleaned in this order:</p>
+    <ol>
+      <li>Spectra that the file declares as profile data are centroided (can be turned off).</li>
+      <li>Peaks with zero or negative intensity are dropped.</li>
+      <li>Peaks closer than twice the m/z tolerance are merged: intensities are summed and the m/z is the intensity-weighted mean.</li>
+      <li>MS2 only: peaks around the precursor are removed. In automatic mode, for charge 1 or unknown, everything above precursor m/z minus the window is dropped; for charge 2 or higher only peaks within the window of the precursor are dropped, because singly charged fragments can lie above it.</li>
+      <li>Optional noise factor (multiple of the lowest intensity in the scan), absolute intensity floor and minimum intensity relative to the base peak.</li>
+      <li>Optionally only the N most intense peaks are kept.</li>
+    </ol>
+    <p>Then, for MS1 only: with a blank run, a peak is kept only if it is at least <em>blank fold</em> times more intense than the most intense matching blank peak; optional background removal (off by default, applied only to runs of at least 10 spectra) drops ions present in at least the chosen fraction of spectra.</p>
+
+    <h3>Similarity metrics</h3>
+    <p>Two peaks can match when their m/z differ by no more than the tolerance, the larger of the Da and ppm values. Each peak is matched at most once. Scores lie between 0 and 1; identical non-empty spectra score 1 and an empty spectrum scores 0.</p>
+    <dl>
+      <dt>Cosine</dt>
+      <dd>Dot product of L2-normalised weights intensity<sup>p</sup> &times; m/z<sup>m</sup>. By default p = 0.5 (square root) and m = 0.</dd>
+      <dt>Weighted cosine</dt>
+      <dd>Cosine with the MassBank weighting m/z<sup>2</sup> &times; &radic;intensity.</dd>
+      <dt>Spectral entropy</dt>
+      <dd>Weighted spectral entropy similarity (Li et al., 2021). Intensities are normalised to sum to 1; if the spectral entropy S is below 3 they are raised to the power 0.25 + 0.25 S and renormalised. Each matched pair (a, b) contributes ((a+b) log<sub>2</sub>(a+b) &minus; a log<sub>2</sub> a &minus; b log<sub>2</sub> b) / 2.</dd>
+      <dt>Bray&ndash;Curtis</dt>
+      <dd>Sum over matched pairs of the smaller of the two sum-normalised intensities, that is, 1 minus the Bray&ndash;Curtis dissimilarity.</dd>
+      <dt>Modified variants (MS2 only)</dt>
+      <dd>Peaks may also match after shifting by the difference between the two precursor m/z values, which finds analogues that differ by a modification. No shift is applied if a precursor is unknown or the difference is within tolerance. Modified cosine, weighted cosine and Bray&ndash;Curtis assign matches greedily by contribution across direct and shifted candidates (as in matchms ModifiedCosine). Modified entropy assigns direct matches first and shifted matches second. Charge-scaled shifts are not applied.</dd>
+    </dl>
+
+    <h3>Views</h3>
+    <p>When a run has more spectra than the overview has pixels, each overview cell shows the highest score among the pairs it covers; zooming in rescores the exact pairs. Traces above and beside the heatmap show TIC or BPI of the same spectra. Network candidates are the best K partners of each spectrum among the pairs that reach the minimum score and matched peaks, and an edge is kept only if each end is among the other's K. Edges are then added strongest first; an edge that would make a cluster exceed the size limit is skipped. Hierarchical clustering uses average linkage on 1 minus similarity.</p>
+
+    <h3>About</h3>
+    <p>PASS version <span id="version"></span>. MIT License, &copy; Nathaniel J. Brittin. Source code and issue tracker: <a href="https://github.com/nathanbrittin/PASS-CLI" rel="noopener noreferrer" target="_blank">github.com/nathanbrittin/PASS-CLI</a>.</p>
+
+    <h3>How to cite</h3>
+    <p class="cite">Brittin, N. J. PASS: Pairwise Analyzer for Spectral Similarity, version <span id="cite-version"></span> [computer software]. https://github.com/nathanbrittin/PASS-CLI</p>
+    <p>If you use spectral entropy, also cite Li, Y. et al. <cite>Nature Methods</cite> 18, 1524&ndash;1531 (2021). For molecular networking, see Wang, M. et al. <cite>Nature Biotechnology</cite> 34, 828&ndash;837 (2016).</p>
+  </dialog>
+</body>
+</html>
