@@ -4,7 +4,7 @@ compatibility_date = "2026-12-01"
 
 [vars]
 # Origin of the website (scheme and host only, no path or trailing slash).
-ALLOWED_ORIGIN = "https://YOUR-NAME.github.io"
+ALLOWED_ORIGIN = "https://nathanbrittin.github.io"
 # Counters older than this are deleted by the daily trigger below.
 RETENTION_DAYS = "400"
 
@@ -12,7 +12,7 @@ RETENTION_DAYS = "400"
 binding = "DB"
 database_name = "pass-usage"
 # Replace with the id printed by `wrangler d1 create pass-usage`.
-database_id = "00000000-0000-0000-0000-000000000000"
+database_id = "56cc29ad-19df-4b56-89a5-63ecd5cfd3ca"
 
 [[ratelimits]]
 name = "LIMITER"
