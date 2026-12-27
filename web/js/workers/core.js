@@ -17,7 +17,9 @@ const MATRIX_KINDS = { 'matrix-csv': 'csv', 'matrix-tsv': 'tsv', 'matrix-json': 
  */
 const EDGE_FLOOR = 0.5;
 const EDGE_TOP_K = 50;
-/** Library hits per chunk of a CSV export. */
+/** Matches of the elution map kept per ion, and in all. */
+const MAP_TOP_K = 500;
+const MAX_MAP_PAIRS = 50_000;
 
 let session = null;
 /** `params.network` of the loaded dataset. */
@@ -27,6 +29,8 @@ let inputNames = null;
 /** The prepared spectral library, and the hits of the last search against one. */
 let library = null;
 let hits = null;
+/** View of the averaged spectra behind the latest elution map. */
+let averaged = null;
 const analyses = new Map();
 const operations = new Map();
 const pool = new Pool(() => self.postMessage({ type: 'recycle' }));
@@ -398,6 +402,7 @@ function levelInfo(run, level, n) {
     tic: run.tic(level),
     bpi: run.bpi(level),
     peaks: run.peaks(level),
+    strongest: run.strongestPeaks(level),
     acquisition: run.acquisition(level),
     purity: run.purity(level),
     summary: { peaksIn, peaksKept, sparseSpectra, centroidedProfile, blankRemoved, backgroundRemoved },
@@ -479,6 +484,42 @@ function pairValue(result, a, b) {
   };
   result.free();
   return value;
+}
+
+/** Spectrum `k` of a view, for a mirror plot. */
+const peakList = (view, k) => ({
+  label: view.label(k),
+  rt: view.rt(k),
+  precursorMz: view.precursorMz(k),
+  mz: view.mz(k),
+  intensity: view.intensity(k),
+});
+
+/** One object per feature, from the parallel columns of the wasm features. */
+function featureList(found) {
+  const charge = found.charge();
+  const polarity = found.polarity();
+  const rtApex = found.rtApex();
+  const apexIntensity = found.apexIntensity();
+  const blankIntensity = found.blankIntensity();
+  const foldChange = found.foldChange();
+  const offsets = found.offsets();
+  const scans = found.scans();
+  const bestScan = found.bestScan();
+  const known = (value) => (Number.isNaN(value) ? null : value);
+  return Array.from(found.precursorMz(), (mz, id) => ({
+    id,
+    precursorMz: mz,
+    charge: charge[id],
+    polarity: polarity[id],
+    rtApex: rtApex[id],
+    apexIntensity: apexIntensity[id],
+    blankIntensity: known(blankIntensity[id]),
+    foldChange: known(foldChange[id]),
+    // A copy: cloning a view would copy the whole column for every feature.
+    scans: scans.slice(offsets[id], offsets[id + 1]),
+    bestScan: bestScan[id],
+  }));
 }
 
 const METHODS = {
@@ -644,14 +685,7 @@ const METHODS = {
     if (![i, j].every((k) => Number.isInteger(k) && k >= 0 && k < n)) {
       throw new Error('The requested spectrum is outside the matrix.');
     }
-    const peakList = (k) => ({
-      label: view.label(k),
-      rt: view.rt(k),
-      precursorMz: view.precursorMz(k),
-      mz: view.mz(k),
-      intensity: view.intensity(k),
-    });
-    return { value: pairValue(view.pair(i, j), peakList(i), peakList(j)) };
+    return { value: pairValue(view.pair(i, j), peakList(view, i), peakList(view, j)) };
   },
 
   async network(op, { analysisId, thresholds }) {
@@ -710,32 +744,55 @@ const METHODS = {
 
   features(op, { rtWindow }) {
     const found = dataset().features(Number(rtWindow));
-    const precursorMz = found.precursorMz();
-    const charge = found.charge();
-    const polarity = found.polarity();
-    const rtApex = found.rtApex();
-    const apexIntensity = found.apexIntensity();
-    const blankIntensity = found.blankIntensity();
-    const foldChange = found.foldChange();
-    const offsets = found.offsets();
-    const scans = found.scans();
-    const bestScan = found.bestScan();
+    const features = featureList(found);
     found.free();
-    const known = (value) => (Number.isNaN(value) ? null : value);
-    const features = Array.from(precursorMz, (mz, id) => ({
-      id,
-      precursorMz: mz,
-      charge: charge[id],
-      polarity: polarity[id],
-      rtApex: rtApex[id],
-      apexIntensity: apexIntensity[id],
-      blankIntensity: known(blankIntensity[id]),
-      foldChange: known(foldChange[id]),
-      // A copy: cloning a view would copy the whole column for every feature.
-      scans: scans.slice(offsets[id], offsets[id + 1]),
-      bestScan: bestScan[id],
-    }));
     return { value: { features }, transfer: features.map((feature) => feature.scans.buffer) };
+  },
+
+  async elution(op, { metric, minMatched, rtWindow }) {
+    const run = dataset();
+    const name = run.metric(2, metric);
+    const found = run.features(Number(rtWindow));
+    let ions;
+    let view;
+    try {
+      const elution = run.elution(found, name);
+      const spans = elution.spans();
+      view = elution.intoView();
+      ions = featureList(found).map((feature, k) => ({
+        ...feature, from: spans[3 * k], to: spans[3 * k + 1], width: spans[3 * k + 2],
+      }));
+    } finally {
+      found.free();
+    }
+    const minPairs = toCount(minMatched);
+    const coverage = { floor: EDGE_FLOOR, topK: MAP_TOP_K, minMatched: minPairs, minPairs };
+    let pairs = new Uint32Array();
+    try {
+      if (ions.length) {
+        const reduced = await scoreLevel(op, view, name, ions.length, 0, coverage);
+        pairs = reduced.topPairs(view, EDGE_FLOOR, minPairs, 0, 0, MAX_MAP_PAIRS);
+        release(reduced);
+      }
+    } catch (error) {
+      release(view);
+      throw error;
+    }
+    if (averaged) release(averaged);
+    averaged = view;
+    const scores = new Float32Array(pairs.buffer, pairs.byteOffset, pairs.length);
+    const matches = Array.from({ length: pairs.length / 4 }, (_, k) => ({
+      a: pairs[4 * k], b: pairs[4 * k + 1], score: scores[4 * k + 2], matched: pairs[4 * k + 3],
+    }));
+    return {
+      value: { metric: name, minMatched: minPairs, ions, matches },
+      transfer: ions.map((ion) => ion.scans.buffer),
+    };
+  },
+
+  elutionPair(op, { i, j }) {
+    if (!averaged) throw new Error('The elution map is no longer available. Build it again.');
+    return { value: pairValue(averaged.pair(i, j), peakList(averaged, i), peakList(averaged, j)) };
   },
 
   rawSpectrum(op, { index }) {

@@ -35,15 +35,6 @@ const NODE_FACTS = [
 export function setupExports(context) {
   const menu = $('#export-menu');
   const summary = menu.querySelector('summary');
-  menu.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && menu.open) {
-      menu.open = false;
-      summary.focus();
-    }
-  });
-  document.addEventListener('pointerdown', (event) => {
-    if (!menu.contains(event.target)) menu.open = false;
-  });
 
   menu.addEventListener('click', async (event) => {
     const button = event.target.closest('button');
@@ -175,10 +166,10 @@ async function exportFigure({ compare, network }, { analysis, fileName }, figure
   const title = `${fileName}: MS${analysis.level} ${metricLabel(analysis.metric)}`;
   let canvas;
   if (figure === 'network') {
-    // The Network tab may never have been opened for this comparison.
+    // The Network view may never have been opened for this comparison.
     await network.compute();
     canvas = network.exportCanvas(title);
-    if (!canvas) throw new Error('There is no network to draw. Open the Network tab for details.');
+    if (!canvas) throw new Error('There is no network to draw. Open Network on the Data tab for details.');
   } else {
     canvas = compare.exportCanvas(title);
   }

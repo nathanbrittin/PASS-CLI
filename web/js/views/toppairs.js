@@ -4,7 +4,7 @@
 import { annotations, longLabel, shortLabel } from '../annotations.js';
 import { bus } from '../bus.js';
 import { VirtualTable } from './table.js';
-import { formatCount, formatPrecursor, h } from './util.js';
+import { formatCount, formatPrecursor, h, matchedPeaks } from './util.js';
 
 /** Most pairs listed. */
 const LIMIT = 500;
@@ -73,20 +73,30 @@ function spectrumText(analysis, info, display) {
   return `scan ${info.labels[i]}${repeats > 1 ? ` \u00d7${repeats}` : ''} (${details.join(', ')})${candidate ? ` ${candidate}` : ''}`;
 }
 
-/** One line about the pair of display positions; `result` is {score, matched} when known. */
+/**
+ * One line about the pair of display positions, its score first; `result` is
+ * {score, matched} when known.
+ */
 export function pairText(analysis, info, row, col, result) {
-  const parts = [spectrumText(analysis, info, row)];
-  if (row !== col) {
-    parts[0] = `Row ${parts[0]}`;
-    parts.push(`column ${spectrumText(analysis, info, col)}`);
-    const a = analysis.permutation[row];
-    const b = analysis.permutation[col];
-    let delta = `\u0394RT ${signed(info.rt[b] - info.rt[a], 2)} min`;
-    const mz = analysis.level === 2 ? mzDelta(info, a, b) : null;
-    if (mz !== null) delta += `, \u0394 precursor m/z ${signed(mz, 4)}`;
-    parts.push(delta);
+  const parts = [];
+  if (!result) {
+    parts.push('Score \u2026');
+  } else if (row !== col && result.score > 0 && result.matched < analysis.minMatched) {
+    parts.push(`Score ${result.score.toFixed(3)}, but only ${matchedPeaks(result.matched)} (minimum ${formatCount(analysis.minMatched)}): counted as 0`);
+  } else {
+    parts.push(`Score ${result.score.toFixed(3)}, ${matchedPeaks(result.matched)}`);
   }
-  if (result) parts.push(`score ${result.score.toFixed(3)}, ${result.matched} matched peaks`);
+  if (row === col) {
+    parts.push(`${spectrumText(analysis, info, row)} with itself`);
+    return parts.join(' | ');
+  }
+  parts.push(`row ${spectrumText(analysis, info, row)}`, `column ${spectrumText(analysis, info, col)}`);
+  const a = analysis.permutation[row];
+  const b = analysis.permutation[col];
+  let delta = `\u0394RT ${signed(info.rt[b] - info.rt[a], 2)} min`;
+  const mz = analysis.level === 2 ? mzDelta(info, a, b) : null;
+  if (mz !== null) delta += `, \u0394 precursor m/z ${signed(mz, 4)}`;
+  parts.push(delta);
   return parts.join(' | ');
 }
 
@@ -130,7 +140,7 @@ export class TopPairsView {
       h('div', { class: 'compare-filters' }, this.score.field, this.rt.field, this.mz.field),
       h('label', { class: 'check' }, this.windowOnly, 'Only pairs in the heatmap window'),
       this.status, this.list, this.actions,
-      h('p', { class: 'help' }, 'Click a pair for its mirror plot; arrow keys step through pairs. The list comes from the best partners (at least 50) of each spectrum scoring 0.5 or more; restricted to a zoomed heatmap window it holds every pair there. The network draws only the pairs that also pass its score, matched-peak, top-K and cluster-size limits.'));
+      h('p', { class: 'help' }, 'Click a pair for its mirror plot; arrow keys step through the list.'));
 
     const pair = (key) => this.pairs[key];
     const index = (display) => this.analysis.permutation[display];
@@ -142,13 +152,13 @@ export class TopPairsView {
       container: this.list,
       label: 'Top pairs',
       columns: [
-        { title: 'Score', width: 7, value: (k) => pair(k).score.toFixed(3) },
-        { title: 'Peaks', width: 6, value: (k) => String(pair(k).matched) },
-        { title: 'Scans', width: 14, value: (k) => `${scan(pair(k).a)} \u00b7 ${scan(pair(k).b)}` },
+        { title: 'Score', width: 9, value: (k) => pair(k).score.toFixed(3) },
+        { title: 'Peaks', width: 9, value: (k) => String(pair(k).matched) },
+        { title: 'Scans', width: 20, value: (k) => `${scan(pair(k).a)} \u00b7 ${scan(pair(k).b)}` },
         { title: '\u0394RT', width: 8, value: (k) => signed(this.info.rt[index(pair(k).b)] - this.info.rt[index(pair(k).a)], 2) },
         {
           title: '\u0394 m/z',
-          width: 11,
+          width: 13,
           value: (k) => {
             const delta = this.analysis.level === 2 ? mzDelta(this.info, index(pair(k).a), index(pair(k).b)) : null;
             return delta === null ? '\u2013' : signed(delta, 4);
@@ -173,9 +183,11 @@ export class TopPairsView {
     });
   }
 
-  setAnalysis(analysis, info) {
+  /** `kept` is the score from which the comparison kept candidate pairs for the list. */
+  setAnalysis(analysis, info, kept) {
     this.analysis = analysis;
     this.info = info;
+    this.kept = kept;
     this.selection = null;
     this.pairs = [];
     this.table.setRows([]);
@@ -253,10 +265,31 @@ export class TopPairsView {
     }
     if (hidden) found = found.filter(({ a, b }) => !hidden(a) && !hidden(b)).slice(0, LIMIT);
     this.showPairs(found);
-    const where = view && !view.whole ? ' in the heatmap window' : '';
-    if (!found.length) this.status.textContent = `No pairs${where} pass these filters.`;
-    else if (found.length === LIMIT) this.status.textContent = `The best ${formatCount(LIMIT)} pairs${where}.`;
-    else this.status.textContent = `Pairs${where}: ${formatCount(found.length)}.`;
+    const inWindow = Boolean(view) && !view.whole;
+    const where = inWindow ? ' in the heatmap window' : '';
+    let status;
+    if (!found.length) {
+      const narrowed = inWindow || hidden || filters.minRtDelta > 0 || filters.minMzDelta > 0;
+      status = narrowed ? `No pairs${where} pass these filters.` : this.nothingFound(filters.minScore);
+    } else if (found.length === LIMIT) status = `The best ${formatCount(LIMIT)} pairs${where}.`;
+    else status = `Pairs${where}: ${formatCount(found.length)}.`;
+    if (!inWindow && filters.minScore < this.kept) {
+      status += ` Pairs below ${this.kept.toFixed(2)} are listed only for a zoomed heatmap window (tick the box above).`;
+    }
+    this.status.textContent = status;
+  }
+
+  /** Why no pair reaches `minScore`, and how high the scores do go. */
+  nothingFound(minScore) {
+    const { histogram, minMatched } = this.analysis;
+    let text = `No pair scores ${minScore.toFixed(2)} or more`;
+    if (minMatched > 0) text += ` with at least ${matchedPeaks(minMatched)}`;
+    let top = histogram.length - 1;
+    while (top > 0 && !histogram[top]) top--;
+    const [low, high] = [top / histogram.length, (top + 1) / histogram.length];
+    return top > 0 && low < minScore
+      ? `${text}. The highest score is in the range ${low.toFixed(2)}\u2013${high.toFixed(2)}.`
+      : `${text}.`;
   }
 
   /** Exact pairs of the window, best first; null when the window is too large. */

@@ -85,10 +85,14 @@ export class LibraryView {
     this.groups = [];
     this.queries = undefined;
     this.metric = 'cosine';
+    /** Set while this view itself writes the candidates that the others read. */
+    this.publishing = false;
     /** The sidebar's search button, outside the sections so that it can stick to the bottom. */
     this.searchButton = h('button', { type: 'submit', form: 'library-search-form', class: 'primary' }, 'Search library');
 
     root.append(h('div', { class: 'workbench library-bench' }, this.buildSidebar(), this.buildWorkarea()));
+    // Candidates from elsewhere (a restored session) replace those of a search here.
+    annotations.subscribe(() => { if (!this.publishing) this.forget(); });
     this.clear();
     this.loadCatalog();
   }
@@ -149,6 +153,7 @@ export class LibraryView {
       event.preventDefault();
       this.search();
     });
+    form.addEventListener('input', () => this.checkStale());
     this.metricSelect.addEventListener('change', () => this.update());
 
     return h('aside', { class: 'sidebar', 'aria-label': 'Library and search settings' },
@@ -167,6 +172,9 @@ export class LibraryView {
     this.filter = h('input', { type: 'search', placeholder: 'name, formula, InChIKey, accession, scan' });
     this.csv = h('button', { type: 'button' }, 'Save candidates as CSV');
     this.count = h('p', { class: 'help', 'aria-live': 'polite' });
+    this.openFeatures = h('button', { type: 'button', class: 'small', 'data-goto': 'features', hidden: true }, 'Open Features');
+    this.stale = h('p', { class: 'notice warn', role: 'status', hidden: true },
+      'The search settings differ from the listed candidates. Search again to update them.');
     this.selection = h('section', { class: 'library-selection', 'aria-label': 'Candidates of the selected spectrum', hidden: true });
     const container = h('div');
     this.table = new VirtualTable({
@@ -192,7 +200,8 @@ export class LibraryView {
         field('library-filter', 'Filter', this.filter),
         h('label', { class: 'check' }, all, 'Show all columns'),
         this.csv),
-      this.count,
+      h('div', { class: 'library-count' }, this.count, this.openFeatures),
+      this.stale,
       container,
       this.selection);
   }
@@ -276,18 +285,21 @@ export class LibraryView {
     this.toleranceNote.textContent = `Fragments are matched with the MS2 tolerance of the Data tab, ${short(da)} Da or ${short(ppm)} ppm. `
       + 'Analog searches ignore the precursor tolerance.';
 
-    this.clearHits(run.ms2 ? '' : 'This run has no MS2 spectra, so there is nothing to search.');
+    this.clearHits();
     this.describe();
   }
 
-  /** Forget the run; the library itself stays loaded in the engine. */
+  /** Forget the run and its candidates; the library itself stays loaded in the engine. */
   clear() {
     this.dataset = null;
     this.scans = null;
     this.peptide = 0;
     this.filter.value = '';
     this.toleranceNote.textContent = '';
-    this.clearHits('');
+    this.forget();
+    // Also those restored from a session, which belong to that run.
+    annotations.clear();
+    this.update();
   }
 
   setBusy(busy) {
@@ -311,6 +323,8 @@ export class LibraryView {
     this.choice.disabled = this.busy;
     this.loadButton.disabled = this.busy || loaded || this.needsConsent() || !chosen;
     this.loadButton.textContent = loaded ? 'Loaded' : 'Load library';
+    // One step at a time: load, then search.
+    this.loadButton.classList.toggle('primary', !this.library);
 
     this.peptideNote.hidden = !this.peptide;
     this.peptideText.textContent = this.peptide
@@ -331,19 +345,52 @@ export class LibraryView {
     this.csv.disabled = this.busy || !this.hits.length;
   }
 
-  clearHits(message) {
-    const searchedHere = this.hits.length > 0 || this.searched !== null;
+  /** Drop the candidates of a search made here; those restored from a session stay. */
+  clearHits() {
+    const searchedHere = this.searched !== null;
+    this.forget();
+    if (searchedHere) annotations.clear();
+    this.update();
+  }
+
+  /** Empty this view without touching the candidates that the other views show. */
+  forget() {
     this.hits = [];
     this.groups = [];
     this.queries = undefined;
     this.searched = null;
     this.table.setRows([]);
+    this.closeSelection();
+    this.openFeatures.hidden = true;
+    this.stale.hidden = true;
+    this.csv.disabled = true;
+    this.count.textContent = this.guidance();
+  }
+
+  closeSelection() {
     this.selection.hidden = true;
     this.selection.replaceChildren();
-    this.count.textContent = message;
-    // Candidates restored from a session have no search behind them here: keep them.
-    if (searchedHere) annotations.clear();
-    this.update();
+  }
+
+  /** The next step while there is no search result to describe. */
+  guidance() {
+    if (!this.dataset) return '';
+    if (!this.dataset.run.ms2) return 'This run has no MS2 spectra, so there is nothing to search.';
+    if (annotations.size) {
+      const restored = annotations.size === 1
+        ? '1 candidate restored from the session is' : `${formatCount(annotations.size)} candidates restored from the session are`;
+      return `${restored} shown in Features, Top pairs and Network. `
+        + `${this.library ? 'Search again' : 'Load the library and search again'} to list them here.`;
+    }
+    return this.library
+      ? 'Library loaded. Press Search library to compare it with the MS2 spectra of this run.'
+      : 'No candidates yet. Load a library in the Library panel, then press Search library.';
+  }
+
+  checkStale() {
+    if (!this.searched) return;
+    const { options, invalid } = this.readOptions();
+    this.stale.hidden = !invalid.length && JSON.stringify(options) === JSON.stringify(this.searched.search);
   }
 
   /**
@@ -420,12 +467,12 @@ export class LibraryView {
     this.library = { ...info, ...source };
     const skipped = info.skipped ? `, ${formatCount(info.skipped)} entries skipped` : '';
     this.status.textContent = `Loaded ${source.name}: ${formatCount(info.entries)} library spectra${skipped}.`;
-    this.clearHits('');
+    this.clearHits();
     usage.feature('library-load');
   }
 
-  /** The search settings, or null after marking what is wrong. */
-  options() {
+  /** The search settings and the inputs that hold an unusable value, which are marked. */
+  readOptions() {
     const invalid = [];
     const read = (input, valid) => {
       const value = input.value.trim() === '' ? NaN : Number(input.value);
@@ -442,6 +489,12 @@ export class LibraryView {
       minMatched: read(this.minMatched, (v) => Number.isInteger(v) && v >= 0 && v <= 65535),
       topK: read(this.topK, (v) => Number.isInteger(v) && v >= 1 && v <= 50),
     };
+    return { options, invalid };
+  }
+
+  /** The search settings, or null after pointing to what is wrong. */
+  options() {
+    const { options, invalid } = this.readOptions();
     if (!invalid.length) return options;
     invalid[0].focus();
     this.count.textContent = 'Correct the highlighted settings.';
@@ -464,15 +517,22 @@ export class LibraryView {
     this.searched = { name, version, search: options };
     this.hits = result.hits;
     this.queries = result.queries;
+    this.groups = [];
+    // The open list belongs to the previous search.
+    this.closeSelection();
     // Hits come by query, best first.
     for (const hit of this.hits) {
       const group = this.groups.at(-1);
       if (group?.[0].queryIndex === hit.queryIndex) group.push(hit);
       else this.groups.push([hit]);
     }
+    this.publishing = true;
     annotations.set(new Map(this.groups.map((group) => [group[0].queryIndex, this.annotation(group[0], group)])));
+    this.publishing = false;
+    this.openFeatures.hidden = !this.hits.length;
     this.applyFilter();
     this.update();
+    this.checkStale();
     usage.feature('library-search');
   }
 
@@ -517,6 +577,7 @@ export class LibraryView {
       + `(${formatCount(this.hits.length)} candidates in all).`;
     if (!this.queries) message += ' Precursor-filtered metrics need query spectra with a precursor m/z.';
     else if (!this.hits.length) message += ' Try a lower minimum score or matched peaks, or an analog search.';
+    else message += ' The Features tab shows them as one row per ion.';
     if (text) message += ` ${formatCount(shown.length)} shown by the filter.`;
     this.count.textContent = message;
   }

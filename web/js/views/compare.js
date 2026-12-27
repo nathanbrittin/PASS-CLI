@@ -1,18 +1,31 @@
-// Compare tab: every spectrum of one level against every other. Owns the
-// comparison and display controls, the heatmap, the score histogram and the
-// list of top pairs.
+// Comparison of every spectrum of one level against every other, the main part of
+// the Data tab. Owns the comparison and display controls, the heatmap, the score
+// histogram, the list of top pairs and the views they share with the network.
 import { annotations } from '../annotations.js';
-import { MAX_CLUSTER_SPECTRA, METRICS } from '../engine.js';
+import { KEPT_SCORE, MAX_CLUSTER_SPECTRA, METRICS } from '../engine.js';
 import { usage } from '../telemetry.js';
+import { ElutionView } from './elution.js';
 import { HeatmapView } from './heatmap.js';
 import { HistogramView } from './histogram.js';
 import { TopPairsView } from './toppairs.js';
-import { formatCount, h, metricLabel, setupTabs } from './util.js';
+import { check, formatCount, h, menu, metricLabel, setupTabs } from './util.js';
 
 /** Longest side of the pooled overview image. */
 const OVERVIEW_SIDE = 2048;
-/** Histogram bin that starts at a score of 0.7, of 50. */
-const GOOD_BIN = 35;
+
+/** What each metric measures, for the reader who is choosing one. */
+const DEFINITIONS = {
+  cosine: 'Cosine: 1 when two spectra have the same peaks in the same proportions, 0 when no peaks match.',
+  'weighted-cosine': 'Weighted cosine: like cosine, but peaks at higher m/z count more.',
+  entropy: 'Spectral entropy: compares each peak\u2019s share of the intensity; in spectra with few strong peaks, weak peaks count more.',
+  'bray-curtis': 'Bray\u2013Curtis: the share of the intensity that matching peaks have in common.',
+};
+
+function definition(metric) {
+  if (!metric.startsWith('modified-')) return DEFINITIONS[metric];
+  return `${DEFINITIONS[metric.slice('modified-'.length)]} Also matches fragments shifted by the precursor m/z difference, `
+    + 'so it can link compounds that differ by one modification.';
+}
 
 const field = (id, label, control, help) => {
   control.id = id;
@@ -21,17 +34,9 @@ const field = (id, label, control, help) => {
   return element;
 };
 
-const check = (label, checked) => {
-  const input = h('input', { type: 'checkbox', checked });
-  return { input, element: h('label', { class: 'check' }, input, label) };
-};
-
 const select = (options) => h('select', {}, ...options.map(([value, text]) => h('option', { value }, text)));
 
 const number = (attributes) => h('input', { type: 'number', inputmode: 'decimal', step: 'any', ...attributes });
-
-const section = (title, ...children) =>
-  h('details', { class: 'sidebar-section', open: true }, h('summary', {}, title), ...children);
 
 const button = (text, label, action) => {
   const element = h('button', { type: 'button', 'aria-label': label }, text);
@@ -43,9 +48,11 @@ export class CompareView {
   /**
    * `onAnalysis(analysis, levelInfo, lut, params)` follows every successful
    * comparison. The analysis carries its LevelInfo as `analysis.info`, which the
-   * mirror plot reads.
+   * mirror plot reads. `onNetwork()` follows the Network view coming to the front;
+   * the network is to be built in `networkRoot`.
    */
-  constructor({ root, engine, runTask, mirror, onError, onAnalysis }) {
+  constructor({ root, engine, runTask, mirror, onError, onAnalysis, onNetwork }) {
+    this.onNetwork = onNetwork;
     this.engine = engine;
     this.runTask = runTask;
     this.mirror = mirror;
@@ -58,15 +65,20 @@ export class CompareView {
     this.lut = null;
     this.busy = false;
 
-    root.append(h('div', { class: 'workbench compare-bench' }, this.buildSidebar(), this.buildWorkarea()));
+    const { toolbar, tools } = this.buildControls();
+    root.append(h('div', { class: 'compare-work' }, toolbar, ...this.buildResults(tools)));
     this.lutReady = this.loadColormaps();
     annotations.subscribe(() => this.pairs.annotationsChanged());
     this.clear();
   }
 
-  buildSidebar() {
+  buildControls() {
     this.level = select([]);
-    this.metric = select(METRICS.map((name) => [name, metricLabel(name)]));
+    const metrics = (label, modified) => h('optgroup', { label }, ...METRICS
+      .filter((name) => name.startsWith('modified-') === modified)
+      .map((name) => h('option', { value: name }, metricLabel(name))));
+    this.metric = h('select', {},
+      metrics('Direct matches only', false), metrics('Direct and shifted matches (finds analogues)', true));
     this.order = select([
       ['run', 'Run order (retention time)'], ['precursor', 'Precursor m/z'], ['cluster', 'Hierarchical clustering'],
     ]);
@@ -76,20 +88,20 @@ export class CompareView {
     /** Filled from each run's network setting, so that Top pairs and the Network start from one value. */
     this.minMatched = number({ min: '0', step: '1', value: '6' });
     this.compareButton = h('button', { type: 'submit', class: 'primary' }, 'Compare spectra');
+    this.definition = h('span');
     this.stale = h('p', { class: 'notice warn', role: 'status', hidden: true },
-      'The settings differ from the shown results. Compare again to update them.');
-    const form = h('form', { novalidate: true },
+      'The settings differ from the shown results. Compare again to update them. ', this.definition);
+    const form = h('form', { class: 'compare-form', novalidate: true },
       field('compare-level', 'MS level', this.level),
       field('compare-metric', 'Similarity metric', this.metric),
       field('compare-order', 'Spectrum order', this.order),
-      this.orderNote,
-      this.merge.element,
-      field('compare-rt-window', 'Repeat retention-time window (min)', this.rtWindow,
-        'Scans of one precursor within this window and cosine of at least 0.9 are shown as the one with the highest TIC.'),
-      field('compare-matched', 'Minimum matched peaks', this.minMatched,
-        'Pairs with fewer count as 0. Top pairs and the Network start from the same value (default: the network setting of the Data tab, 6).'),
-      this.compareButton,
-      this.stale);
+      menu('Scoring options',
+        this.merge.element,
+        field('compare-rt-window', 'Repeat retention-time window (min)', this.rtWindow,
+          'Scans of one precursor within this window and cosine of at least 0.9 are shown as the one with the highest TIC.'),
+        field('compare-matched', 'Minimum matched peaks', this.minMatched,
+          'Pairs with fewer count as 0. Top pairs and the Network start from the same value (default: the network processing setting, 6).')),
+      this.compareButton);
     form.addEventListener('submit', (event) => {
       event.preventDefault();
       this.run();
@@ -130,10 +142,12 @@ export class CompareView {
     this.hide.input.addEventListener('change', () => this.applyFilter());
     this.hideMax.addEventListener('change', () => this.applyFilter());
 
-    return h('aside', { class: 'sidebar', 'aria-label': 'Comparison controls' },
-      h('button', { type: 'button', class: 'sidebar-toggle small' }, 'Hide panel'),
-      section('Comparison', form),
-      section('Display',
+    this.zoomGroup = h('div', { class: 'button-group', role: 'group', 'aria-label': 'Heatmap zoom' },
+      button('+', 'Zoom in', () => this.heatmap.zoom(2)),
+      button('\u2212', 'Zoom out', () => this.heatmap.zoom(0.5)),
+      button('Fit', 'Show all spectra', () => this.heatmap.reset()));
+    const tools = h('div', { class: 'compare-tools' },
+      menu('Display',
         field('compare-colormap', 'Colours', this.colormap),
         this.reverse.element,
         h('div', { class: 'compare-range' },
@@ -145,27 +159,27 @@ export class CompareView {
         field('compare-trace', 'Trace', this.trace),
         field('compare-labels', 'Axis labels', this.labels),
         this.crosshair.element),
-      section('Filter and zoom',
+      menu('Filter',
         this.hide.element,
         field('compare-hide-max', 'with more than this many similar partners', this.hideMax),
-        this.hideInfo,
-        h('div', { class: 'button-group', role: 'group', 'aria-label': 'Heatmap zoom' },
-          button('+', 'Zoom in', () => this.heatmap.zoom(2)),
-          button('\u2212', 'Zoom out', () => this.heatmap.zoom(0.5)),
-          button('Fit', 'Show all spectra', () => this.heatmap.reset()))));
+        this.hideInfo),
+      this.zoomGroup);
+    return { toolbar: h('div', { class: 'compare-toolbar' }, form, this.orderNote, this.stale), tools };
   }
 
-  buildWorkarea() {
+  /** The placeholder shown before a comparison, and the views of its results. */
+  buildResults(tools) {
     this.placeholder = h('p', { class: 'help' });
     this.caption = h('p', { class: 'help' });
-    this.preset = h('p', { class: 'notice warn', role: 'status', hidden: true });
     const tab = (key, text, selected) => h('button', {
       type: 'button', role: 'tab', id: `compare-tab-${key}`, 'aria-controls': `compare-panel-${key}`,
       'aria-selected': String(selected), tabindex: selected ? '0' : '-1',
     }, text);
     this.heatmapTab = tab('heatmap', 'Heatmap', true);
+    this.elutionTab = tab('elution', 'Elution map', false);
+    this.networkTab = tab('network', 'Network', false);
     const tabs = h('div', { class: 'tabs', role: 'tablist', 'aria-label': 'Comparison views' },
-      this.heatmapTab, tab('histogram', 'Score histogram', false));
+      this.heatmapTab, this.elutionTab, tab('histogram', 'Score histogram', false), this.networkTab);
 
     const base = h('canvas');
     const overlay = h('canvas', {
@@ -173,26 +187,35 @@ export class CompareView {
       'aria-label': 'Similarity heatmap', 'aria-describedby': 'compare-heatmap-help',
     });
     const figure = h('div', { class: 'compare-figure' }, h('div', { class: 'compare-stack' }, base, overlay));
-    const readout = h('p', { class: 'readout compare-readout' }, 'Point at a cell to read the pair.');
+    const readout = h('p', { class: 'readout compare-readout' },
+      'Each cell scores two spectra, from 0 (no matching peaks) to 1 (same peaks, same proportions). The diagonal is each spectrum with itself. Click any other bright cell to compare the two.');
     const live = h('p', { class: 'sr-only', 'aria-live': 'polite' });
     this.pooled = h('p', { class: 'help', hidden: true },
-      'Several spectra share a cell, which shows their highest score. Zoom in for single pairs.');
+      'Each point covers several pairs and shows their highest score. Zoom in to separate them.');
     const heatmapPanel = h('div', {
       id: 'compare-panel-heatmap', class: 'compare-panel', role: 'tabpanel', 'aria-labelledby': 'compare-tab-heatmap',
     },
     figure, this.pooled, readout,
     h('p', { id: 'compare-heatmap-help', class: 'help' },
-      'Wheel zooms, drag pans, Shift-drag zooms to a box, click opens the mirror plot. Keys: arrows (Shift faster), + \u2212 0, Enter.'),
+      'Wheel: zoom. Drag: pan. Shift-drag: zoom to a box. Keys: arrows (Shift: faster), + \u2212, 0 for all, Enter to open.'),
     live);
     const histogramPanel = h('div', {
       id: 'compare-panel-histogram', class: 'compare-panel', role: 'tabpanel', 'aria-labelledby': 'compare-tab-histogram', hidden: true,
     });
     const pairs = h('section', { class: 'compare-pairs', 'aria-label': 'Top pairs' });
 
+    this.networkRoot = h('div', { id: 'network-view' });
+    const networkPanel = h('div', {
+      id: 'compare-panel-network', class: 'compare-network', role: 'tabpanel', 'aria-labelledby': 'compare-tab-network', hidden: true,
+    }, this.networkRoot);
+    const elutionPanel = h('div', {
+      id: 'compare-panel-elution', class: 'compare-elution', role: 'tabpanel', 'aria-labelledby': 'compare-tab-elution', hidden: true,
+    });
+    const split = h('div', { class: 'compare-split' },
+      h('div', { class: 'compare-main' }, heatmapPanel, histogramPanel), pairs);
+
     this.results = h('div', { class: 'compare-results' },
-      this.caption, this.preset, tabs,
-      h('div', { class: 'compare-split' }, h('div', { class: 'compare-main' }, heatmapPanel, histogramPanel), pairs));
-    const workarea = h('div', { class: 'workarea compare-work' }, this.placeholder, this.results);
+      this.caption, h('div', { class: 'compare-tabrow' }, tabs, tools), split, elutionPanel, networkPanel);
 
     this.heatmap = new HeatmapView({
       engine: this.engine, figure, base, overlay, readout, live,
@@ -214,24 +237,56 @@ export class CompareView {
       engine: this.engine,
       onShow: (a, b, open) => this.showPair(a, b, open),
       onZoom: (a, b) => {
-        this.selectView(this.heatmapTab);
+        this.showView(this.heatmapTab);
         this.heatmap.focusPair(a, b, true);
       },
       windowSpectra: () => this.heatmap.windowSpectra(),
       hidden: () => this.hiddenSpectra(),
       onError: this.onError,
     });
-    this.selectView = setupTabs(tabs, (chosen) => {
-      if (chosen !== this.heatmapTab) usage.feature('histogram');
+    this.elution = new ElutionView({
+      root: elutionPanel,
+      engine: this.engine,
+      runTask: this.runTask,
+      mirror: this.mirror,
+      lut: () => this.lut,
+      onError: this.onError,
     });
+    const applyView = (chosen) => {
+      this.view = chosen;
+      const own = chosen === this.networkTab || chosen === this.elutionTab;
+      split.hidden = own;
+      tools.hidden = own;
+      // It describes the comparison of single spectra; the elution map has a status of its own.
+      this.caption.hidden = chosen === this.elutionTab;
+      this.zoomGroup.hidden = chosen !== this.heatmapTab;
+    };
+    const selectView = setupTabs(tabs, (chosen) => {
+      // The plot in the drawer belongs to the view it was opened from.
+      if (chosen === this.elutionTab || this.view === this.elutionTab) this.mirror.close();
+      applyView(chosen);
+      if (chosen === this.networkTab) this.onNetwork();
+      else if (chosen === this.elutionTab) this.elution.show();
+      else if (chosen !== this.heatmapTab) usage.feature('histogram');
+    });
+    this.showView = (chosen) => {
+      selectView(chosen);
+      applyView(chosen);
+    };
     pairs.addEventListener('change', () => this.markThreshold());
-    return workarea;
+    return [this.placeholder, this.results];
+  }
+
+  /** Whether the Network view is the one in front. */
+  showsNetwork() {
+    return this.view === this.networkTab;
   }
 
   async loadColormaps() {
     try {
       const names = await this.engine.colormaps();
       this.colormap.replaceChildren(...names.map((name) => h('option', { value: name }, name)));
+      this.elution.setColormaps(names);
       await this.loadColormap(names[0]);
     } catch (error) {
       this.onError(error);
@@ -244,6 +299,7 @@ export class CompareView {
       if (this.colormap.value !== name) return;
       this.lut = lut;
       this.heatmap.setLut(lut);
+      this.elution.redraw();
     } catch (error) {
       this.onError(error);
     }
@@ -271,9 +327,11 @@ export class CompareView {
     this.heatmap.clear();
     this.histogram.clear();
     this.pairs.clear();
+    this.elution.clear();
     this.mirror.close();
+    this.showView(this.heatmapTab);
     this.results.hidden = true;
-    this.stale.hidden = true;
+    this.checkStale();
     this.placeholder.hidden = false;
     this.placeholder.textContent = 'Load a run to compare its spectra.';
     this.level.replaceChildren();
@@ -333,10 +391,34 @@ export class CompareView {
     };
   }
 
+  /** Compare again is the thing to do whenever the results are missing or differ from the controls. */
   checkStale() {
     const request = this.analysis && this.readRequest();
     this.stale.hidden = !this.analysis
       || Boolean(request) && JSON.stringify(request) === JSON.stringify(this.request);
+    this.definition.textContent = this.request?.metric === this.metric.value ? '' : definition(this.metric.value);
+    this.compareButton.classList.toggle('primary', !this.analysis || !this.stale.hidden);
+  }
+
+  /** The shown metric's form that also matches shifted peaks, or null if it does not apply. */
+  modifiedMetric() {
+    if (this.request?.level !== 2 || this.request.metric.startsWith('modified-')) return null;
+    return `modified-${this.request.metric}`;
+  }
+
+  /** Repeat the shown comparison with `modifiedMetric()`, whatever else the controls say by now. */
+  compareModified() {
+    const metric = this.modifiedMetric();
+    if (!metric || this.busy) return;
+    const { level, order, minMatched, mergeRepeats, mergeRtWindow } = this.request;
+    this.level.value = String(level);
+    this.metric.value = metric;
+    this.order.value = order;
+    this.minMatched.value = String(minMatched);
+    this.merge.input.checked = mergeRepeats;
+    if (mergeRepeats) this.rtWindow.value = String(mergeRtWindow);
+    this.updateChoices();
+    this.run();
   }
 
   async run() {
@@ -344,7 +426,9 @@ export class CompareView {
     if (!dataset || this.busy) return;
     const request = this.readRequest();
     if (!request) {
-      [this.minMatched, this.rtWindow].find((input) => input.getAttribute('aria-invalid') === 'true')?.focus();
+      const invalid = [this.minMatched, this.rtWindow].find((input) => input.getAttribute('aria-invalid') === 'true');
+      if (invalid) invalid.closest('details').open = true;
+      invalid?.focus();
       return;
     }
     await this.lutReady;
@@ -367,7 +451,6 @@ export class CompareView {
     this.mirror.close();
     this.placeholder.hidden = true;
     this.results.hidden = false;
-    this.selectView(this.heatmapTab);
 
     const pairs = (analysis.n * (analysis.n - 1)) / 2;
     let scans = 0;
@@ -384,25 +467,12 @@ export class CompareView {
     this.hideInfo.textContent = '';
     this.heatmap.setAnalysis(analysis, info);
     this.histogram.setAnalysis(analysis);
-    this.pairs.setAnalysis(analysis, info);
+    this.pairs.setAnalysis(analysis, info, Math.min(KEPT_SCORE, dataset.params.network.min_score));
     this.markThreshold();
-    this.suggestPreset();
     this.checkStale();
+    this.elution.setRequest(dataset, request);
     this.onAnalysis(analysis, info, this.lut, dataset.params);
-  }
-
-  /** Point to the ion-trap tolerance when low-resolution MS2 data scores almost nothing. */
-  suggestPreset() {
-    const { analysis, dataset } = this;
-    let good = 0;
-    for (let i = GOOD_BIN; i < analysis.histogram.length; i++) good += analysis.histogram[i];
-    const { da } = dataset.params.ms2.tolerance;
-    const suggest = analysis.level === 2 && dataset.run.lowResolutionMs2 && da < 0.1
-      && good < Math.max(5, analysis.n * 0.05);
-    this.preset.hidden = !suggest;
-    if (suggest) {
-      this.preset.textContent = `${good ? `Only ${formatCount(good)}` : 'No'} pairs reach a score of 0.7. The MS2 spectra of this run are low resolution (ion trap), for which a tolerance of ${da} Da is likely too narrow: use the ion-trap tolerance offered on the Data tab, then compare again.`;
-    }
+    if (this.view === this.elutionTab) this.elution.show();
   }
 
   applyRange() {

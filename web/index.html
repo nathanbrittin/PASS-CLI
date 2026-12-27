@@ -39,7 +39,7 @@
         <div class="menu-list">
           <p class="menu-title">Report</p>
           <button type="button" data-report disabled>Run report (print or PDF)</button>
-          <p id="export-note" class="help">Compare spectra (Compare tab) to export data and figures.</p>
+          <p id="export-note" class="help">Compare spectra (Data tab) to export data and figures.</p>
           <p class="menu-title">Data</p>
           <button type="button" data-export="matrix-csv" disabled>Score matrix (CSV)</button>
           <button type="button" data-export="matrix-tsv" disabled>Score matrix (TSV)</button>
@@ -65,8 +65,6 @@
     <button type="button" role="tab" id="tab-explore" aria-controls="panel-explore" aria-selected="false" tabindex="-1">Explore <span class="tab-why"></span></button>
     <button type="button" role="tab" id="tab-annotate" aria-controls="panel-annotate" aria-selected="false" tabindex="-1">Annotate <span class="tab-why"></span></button>
     <button type="button" role="tab" id="tab-features" aria-controls="panel-features" aria-selected="false" tabindex="-1">Features <span class="tab-why"></span></button>
-    <button type="button" role="tab" id="tab-compare" aria-controls="panel-compare" aria-selected="false" tabindex="-1">Compare <span class="tab-why"></span></button>
-    <button type="button" role="tab" id="tab-network" aria-controls="panel-network" aria-selected="false" tabindex="-1">Network <span class="tab-why"></span></button>
   </div>
 
   <main id="main" tabindex="-1">
@@ -90,12 +88,36 @@
     </p>
 
     <section id="panel-data" class="tab-panel" role="tabpanel" aria-labelledby="tab-data">
+      <div id="data-bench" class="workbench data-bench solo">
+      <aside id="overview" class="sidebar" aria-label="Run overview" hidden>
+        <button type="button" class="sidebar-toggle small" aria-expanded="true">Hide panel</button>
+        <h2 id="summary-title" tabindex="-1">Run overview</h2>
+        <p id="summary-file" class="lede"></p>
+        <p id="profile-note" class="notice warn" hidden>This run contains profile data. PASS centroids it before comparing spectra (unless turned off in Advanced settings); the explorer shows the profile as recorded. Vendor peak picking in msconvert gives better centroids.</p>
+        <details id="warnings" class="notice warn" hidden>
+          <summary id="warnings-title"></summary>
+          <ul id="warnings-list"></ul>
+        </details>
+        <div id="example-note" class="notice info" hidden>
+          <p><strong>About this example:</strong> four made-up families of related compounds and three unrelated ones. Cosine links two of the families; modified cosine links all four.</p>
+          <button type="button" class="small" data-modified></button>
+        </div>
+        <h3>Next steps</h3>
+        <div class="next-steps">
+          <button type="button" data-goto="explore">Explore spectra and ion chromatograms</button>
+          <button type="button" data-goto="annotate">Label MS2 spectra with a library</button>
+          <button type="button" data-goto="features">Review the feature table</button>
+        </div>
+        <div id="summary-levels" class="level-cards"></div>
+      </aside>
+
+      <div class="workarea data-work">
       <div id="open-card" class="card">
         <div class="card-head">
           <h2>Open an LC-MS run</h2>
           <button type="button" id="open-cancel" class="ghost small" hidden>Back to the loaded run</button>
         </div>
-        <p class="lede">Browse spectra and ion chromatograms, label spectra with a library, and compare every spectrum with every other: heatmap, mirror plots, molecular network and text exports.</p>
+        <p class="lede">See which spectra in your run look alike. PASS compares every spectrum with every other, groups similar ones into a network, and can suggest candidate names from a spectral library.</p>
         <label id="drop-zone" class="drop-zone">
           <input type="file" id="file" class="sr-only" accept=".mzml,.mzML,.gz">
           <span class="drop-title">Drop an .mzML or .mzML.gz file here</span>
@@ -110,10 +132,11 @@
             <button type="button" id="blank-clear" class="ghost small" hidden>Remove blank</button>
           </div>
           <div class="start-actions">
-            <button type="button" id="load" class="primary" disabled>Load file</button>
+            <button type="button" id="load" class="primary" disabled>Analyze file</button>
             <button type="button" id="example" disabled>Try an example</button>
           </div>
         </div>
+        <p class="help">No file at hand? The example is a small made-up run with a few groups of related compounds.</p>
         <p id="file-note" class="notice warn" role="status" hidden></p>
         <details>
           <summary>Have a vendor (.raw, .d, .wiff, .lcd) or mzXML file?</summary>
@@ -122,35 +145,22 @@
         </details>
         <p class="privacy"><strong>Your files stay on this computer.</strong> They are read and analysed inside your browser; files and their names are never uploaded.</p>
       </div>
-
-      <div id="overview" hidden>
-        <h2 id="summary-title" tabindex="-1">Run overview</h2>
-        <p id="summary-file" class="lede"></p>
-        <p id="profile-note" class="notice warn" hidden>This run contains profile data. PASS centroids it before comparing spectra (unless turned off in Advanced settings); the explorer shows the profile as recorded. Vendor peak picking in msconvert gives better centroids.</p>
-        <details id="warnings" class="notice warn" hidden>
-          <summary id="warnings-title"></summary>
-          <ul id="warnings-list"></ul>
-        </details>
-        <div id="summary-levels" class="level-cards"></div>
-        <div id="tic-card" class="card">
-          <h3>Total ion current</h3>
-          <canvas id="tic-canvas" class="plot" tabindex="0" role="application" aria-label="Total ion current of the MS1 spectra"></canvas>
-          <p id="tic-readout" class="readout">Click the trace to open that MS1 spectrum in Explore.</p>
-          <p id="tic-live" class="sr-only" aria-live="polite"></p>
+      <div class="drawers">
+      <details id="tic-card" class="card drawer" hidden>
+        <summary>Chromatogram (TIC / BPI)</summary>
+        <div class="field inline">
+          <label for="tic-trace">Trace</label>
+          <select id="tic-trace">
+            <option value="tic">Total ion current (TIC)</option>
+            <option value="bpc">Base peak intensity (BPI)</option>
+          </select>
         </div>
-        <div class="card">
-          <h3>Next steps</h3>
-          <div class="next-steps">
-            <button type="button" data-goto="explore">Explore spectra, ion chromatograms and fragments</button>
-            <button type="button" data-goto="annotate">Label MS2 spectra with a spectral library</button>
-            <button type="button" data-goto="compare">Compare all spectra with each other</button>
-            <button type="button" data-goto="features">Review the feature table</button>
-          </div>
-        </div>
-      </div>
-
-      <details id="settings-card" class="card" open>
-        <summary>Settings</summary>
+        <canvas id="tic-canvas" class="plot" tabindex="0" role="application" aria-label="Chromatogram of the MS1 spectra"></canvas>
+        <p id="tic-readout" class="readout">Click the trace to open that MS1 spectrum in Explore.</p>
+        <p id="tic-live" class="sr-only" aria-live="polite"></p>
+      </details>
+      <details id="settings-card" class="card drawer">
+        <summary>Processing settings <span id="settings-state" class="summary-note">(defaults suit high-resolution MS2; open for ion trap)</span></summary>
         <div class="settings-head">
           <div class="field">
             <span id="preset-label" class="field-label">MS2 resolution</span>
@@ -169,6 +179,11 @@
           </details>
         </form>
       </details>
+      </div>
+
+      <div id="compare-view" hidden></div>
+      </div>
+      </div>
     </section>
 
     <section id="panel-explore" class="tab-panel" role="tabpanel" aria-labelledby="tab-explore" hidden>
@@ -380,13 +395,6 @@
       <div id="features-view"></div>
     </section>
 
-    <section id="panel-compare" class="tab-panel" role="tabpanel" aria-labelledby="tab-compare" hidden>
-      <div id="compare-view"></div>
-    </section>
-
-    <section id="panel-network" class="tab-panel" role="tabpanel" aria-labelledby="tab-network" hidden>
-      <div id="network-view"></div>
-    </section>
   </main>
 
   <footer id="usage" class="site-footer"></footer>
@@ -430,7 +438,7 @@
       <li>Peaks with zero or negative intensity are dropped.</li>
       <li>Peaks closer than twice the m/z tolerance are merged: intensities are summed and the m/z is the intensity-weighted mean.</li>
       <li>MS2 only: peaks around the precursor are removed. In automatic mode, for charge 1 or unknown, everything above precursor m/z minus the window is dropped; for charge 2 or higher only peaks within the window of the precursor are dropped, because singly charged fragments can lie above it.</li>
-      <li>Optional noise factor (multiple of the lowest intensity in the scan), absolute intensity floor and minimum intensity relative to the base peak.</li>
+      <li>Optional noise factor (multiple of the lowest intensity in the scan), absolute intensity floor in the counts of the file, and minimum intensity relative to the base peak. A peak has to pass all of them. The absolute floor is not applied to library spectra, whose intensities are only relative, nor to the Explore tab and ion chromatograms, which show unprocessed peaks.</li>
       <li>Optionally only the N most intense peaks are kept.</li>
     </ol>
     <p>Then, for MS1 only: with a blank run, a peak is kept only if it is at least <em>blank fold</em> times more intense than the most intense matching blank peak; optional background removal (off by default, applied only to runs of at least 10 spectra) drops ions present in at least the chosen fraction of spectra.</p>
@@ -460,7 +468,10 @@
     <p>A high score from one or two peaks is often a coincidence. In a comparison, pairs with fewer matched peaks than the minimum count as 0 in the heatmap overview, the histogram and the pair and network candidates. Matrix exports always hold the unfiltered scores.</p>
 
     <h3>Merging repeat scans</h3>
-    <p>With &ldquo;Merge repeat MS2 scans&rdquo; (on by default on the Compare tab), repeat scans of the same ion are merged before scoring. A scan joins a group when it has the same polarity and charge as the group's representative (its scan with the highest TIC), a precursor m/z within tolerance, a retention time within the merge window (0.5 min by default) and a cosine of at least 0.9 with it. Only the representative is scored.</p>
+    <p>With &ldquo;Merge repeat MS2 scans&rdquo; (on by default, under Scoring options on the Data tab), repeat scans of the same ion are merged before scoring. A scan joins a group when it has the same polarity and charge as the group's representative (its scan with the highest TIC), a precursor m/z within tolerance, a retention time within the merge window (0.5 min by default) and a cosine of at least 0.9 with it. Only the representative is scored.</p>
+
+    <h3>Elution map</h3>
+    <p>The elution map compares ions instead of scans. The MS2 scans of one ion are grouped as in the Features table. Each scan is scaled to a base peak of 100%, and the scans are averaged; a fragment counts only if at least half of the scans contain it. Two ions are then scored once, with the metric and minimum matched peaks of the comparison. An ion spans the time around its MS1 apex during which its ion chromatogram stays above 10% of the apex intensity; up to two MS1 spectra in a row may miss it, and the span ends halfway to the next feature of the same ion. Ions seen for longer than the limit (60 s by default) are hidden as background. Matches below 0.5 are not kept, and isomers of one m/z that are not separated in time count as one ion. The outline marks matches whose precursor m/z values differ by more than the chosen value; it compares m/z, not neutral mass, so ions of different charge can differ although they are one compound.</p>
 
     <h3>Features table</h3>
     <p>The Features tab has one row per ion that was fragmented. MS2 scans belong to one feature when they have the same polarity and charge, a precursor m/z within the MS1 tolerance and retention times chained within 1 min. The apex retention time and apex intensity are those of the precursor's ion chromatogram in the MS1 spectra around these scans; an ion that no MS1 spectrum shows has intensity 0. The candidate of a feature is the best library candidate of any of its scans. Candidates that share the first block of their InChIKey are counted as one compound, so that synonyms and stereoisomers are not listed as different ones. It is a list of candidates and evidence to review, not of identifications, and the intensities are not a quantitation.</p>
@@ -482,7 +493,7 @@
     <p>Library search compares MS2 spectra with MSP or MGF entries after the same MS2 preprocessing: your own file, or a preloaded public library downloaded from this site. Cosine and entropy consider only entries of compatible ion mode within the precursor tolerance; the modified metrics search for analogues without a precursor filter. The reverse score counts only the library's peaks, which tolerates extra peaks from co-isolated ions; it flatters sparse library entries, so read it together with the forward score, the matched peaks and the fraction of the query intensity explained. A high score marks a candidate, not a confirmed identification.</p>
 
     <h3>Views</h3>
-    <p>When a run has more spectra than the overview has pixels, each overview cell shows the highest score among the pairs it covers; zooming in rescores the exact pairs. Traces above and beside the heatmap show TIC or BPI of the same spectra. Network candidates are the best K partners of each spectrum among the pairs that reach the minimum score and matched peaks, and an edge is kept only if each end is among the other's K. Edges are then added strongest first; an edge that would make a cluster exceed the size limit is skipped. Hierarchical clustering uses average linkage on 1 minus similarity.</p>
+    <p>When a run has more spectra than the overview has pixels, each overview cell shows the highest score among the pairs it covers; zooming in rescores the exact pairs. Traces above and beside the heatmap show TIC or BPI of the same spectra. Top pairs lists the best partners (at least 50) of each spectrum that score 0.5 or more, or the network's minimum score if that is lower; restricted to a zoomed heatmap window it holds every pair there. Network candidates are the best K partners of each spectrum among the pairs that reach the minimum score and matched peaks, and an edge is kept only if each end is among the other's K. Edges are then added strongest first; an edge that would make a cluster exceed the size limit is skipped. Hierarchical clustering uses average linkage on 1 minus similarity.</p>
 
     <h3>About</h3>
     <p>PASS version <span id="version"></span>. MIT License, &copy; Nathaniel J. Brittin. Source code and issue tracker: <a href="https://github.com/nathanbrittin/PASS-CLI" rel="noopener noreferrer" target="_blank">github.com/nathanbrittin/PASS-CLI</a>.</p>

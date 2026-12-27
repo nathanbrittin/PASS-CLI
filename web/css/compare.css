@@ -1,15 +1,26 @@
-/* Compare workbench and the mirror-plot drawer. */
+/* The comparison on the Data tab and the mirror-plot drawer. */
 
-/* Sidebar */
-.compare-bench .sidebar-section > *,
-.compare-bench .sidebar-section form > * { margin: 0 0 0.5rem; }
-.compare-bench .sidebar .check { display: flex; }
-.compare-bench .sidebar select { width: 100%; }
+/* Controls: a row that starts a comparison, and popovers for the rest. */
+.compare-toolbar > p { margin: 0.25rem 0 0; }
+.compare-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.5rem 0.75rem; }
+.compare-form > .field > label { font-size: 0.8rem; }
+.compare-menu > summary { font-weight: 400; }
+.compare-menu > .menu-list { width: 18rem; max-height: min(30rem, 55vh); gap: 0.5rem; }
+.compare-menu .menu-list p { margin: 0; }
+.compare-menu .check { display: flex; }
+.compare-menu select { width: 100%; }
+/* The form starts at the left edge, so its popover opens rightwards. */
+@media (min-width: 36.01rem) { .compare-form .compare-menu > .menu-list { right: auto; left: 0; } }
 .compare-range { display: flex; gap: 0.5rem; }
 .compare-range input[type="number"] { width: 6rem; }
 
 /* Work area: the page scrolls in small windows, see the query below. */
-.compare-work { container: compare / inline-size; }
+.compare-work { container: compare / inline-size; display: flex; flex-direction: column; gap: 0.35rem; min-width: 0; }
+.compare-tabrow { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.75rem; border-bottom: 2px solid var(--border); margin-bottom: 0.5rem; }
+.compare-tabrow > .tabs { flex: 1 1 auto; border: 0; margin: 0; }
+.compare-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; padding-bottom: 0.2rem; }
+.compare-tools button, .compare-tools > .menu > summary { font-size: 0.875rem; padding: 0.2rem 0.6rem; }
+.compare-network { min-width: 0; }
 .compare-results { display: flex; flex-direction: column; min-width: 0; }
 .compare-results > p { margin: 0 0 0.25rem; }
 .compare-split { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.75rem; }
@@ -20,7 +31,8 @@
 .compare-stack canvas { display: block; }
 .compare-stack .compare-overlay { position: absolute; inset: 0; cursor: crosshair; }
 /* A fixed height, so that reading a cell does not resize the plot. */
-.compare-readout { height: 4.5em; overflow: auto; flex: none; }
+.compare-readout { height: 3.2em; overflow: auto; flex: none; }
+@container compare (max-width: 24rem) { .compare-readout { height: 7.8em; } }
 
 .compare-histogram-figure { height: 22rem; }
 .compare-histogram { display: block; width: 100%; height: 100%; cursor: pointer; }
@@ -39,13 +51,36 @@
 .compare-selected .button-group { flex-wrap: wrap; }
 .compare-selected ul { display: flex; flex-wrap: wrap; gap: 0.25rem; list-style: none; padding: 0; margin: 0.25rem 0; }
 
+/* Elution map */
+.compare-elution > p { margin: 0 0 0.25rem; }
+.elution-toolbar { align-items: center; margin: 0 0 0.25rem; font-size: 0.9rem; }
+.elution-toolbar.toolbar { gap: 0.4rem 0.75rem; }
+.elution-toolbar input[type="range"] { width: 6.5rem; }
+.elution-toolbar > .field input[type="number"] { width: 4.5rem; }
+/* First in the row, so its popover opens rightwards. */
+@media (min-width: 36.01rem) { .elution-toolbar > .menu > .menu-list { right: auto; left: 0; } }
+.elution-toolbar > .menu > summary { padding: 0.2rem 0.6rem; font-size: 0.85rem; }
+.elution-toolbar output { min-width: 2.5em; font-variant-numeric: tabular-nums; }
+.elution-list-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.25rem; }
+.elution-list-head h2 { margin: 0; }
+
 /* Same condition as the fixed application shell in app.css. */
 @media (min-width: 60rem) and (min-height: 38rem) {
-  .compare-results { flex: 1 1 0; min-height: 30rem; }
+  .compare-work { flex: 1 1 0; min-height: 0; }
+  .compare-work > * { flex: none; }
+  .compare-work > .compare-results { flex: 1 1 0; min-height: 24rem; }
+  .compare-network, .compare-elution { display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; }
+  .compare-elution > * { flex: none; }
+  .compare-elution > .compare-split { flex: 1 1 0; }
   .compare-split { flex: 1 1 0; min-height: 0; overflow: auto; grid-template-rows: minmax(24rem, 3fr) minmax(20rem, 2fr); }
   .compare-main, .compare-panel, .compare-pairs { display: flex; flex-direction: column; min-height: 0; }
   .compare-panel { flex: 1 1 0; overflow: auto; }
-  .compare-figure { flex: 1 1 0; height: auto; min-height: 17rem; }
+  /* The smallest plot with its traces and axes; the narrow layout beside the drawer puts the colour bar below. */
+  .compare-figure { flex: 1 1 0; height: auto; min-height: 360px; }
+  body.mirror-open .compare-figure { min-height: 380px; }
+  body.mirror-open .data-work > #compare-view { flex-basis: 42rem; }
+  /* Its blocks are small, so the elution map gets more height and the work area scrolls. */
+  .data-work > #compare-view:has(.compare-elution:not([hidden])) { flex-basis: 48rem; }
   .compare-panel > .help { margin: 0; }
   .compare-histogram-figure { flex: 1 0 16rem; height: auto; }
   .compare-pairs { overflow: auto; }

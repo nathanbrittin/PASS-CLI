@@ -15,6 +15,16 @@ export function h(tag, attributes = {}, ...children) {
   return element;
 }
 
+/** A labelled checkbox: `{input, element}`. */
+export function check(label, checked) {
+  const input = h('input', { type: 'checkbox', checked });
+  return { input, element: h('label', { class: 'check' }, input, label) };
+}
+
+/** A summary button with its controls in a popover (see `.menu` in app.css). */
+export const menu = (title, ...children) => h('details', { class: 'menu compare-menu' },
+  h('summary', {}, title), h('div', { class: 'menu-list' }, ...children));
+
 export function svg(tag, attributes = {}, ...children) {
   const element = document.createElementNS('http://www.w3.org/2000/svg', tag);
   for (const [name, value] of Object.entries(attributes)) element.setAttribute(name, value);
@@ -37,6 +47,8 @@ export function metricLabel(name) {
 
 const integers = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
 export const formatCount = (value) => integers.format(value);
+
+export const matchedPeaks = (count) => `${formatCount(count)} matched peak${count === 1 ? '' : 's'}`;
 
 export function formatBytes(bytes) {
   if (bytes < 1e3) return `${Math.round(bytes)} B`;

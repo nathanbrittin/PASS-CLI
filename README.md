@@ -12,16 +12,14 @@
 
 ## Use it in the browser
 
-Open the site and drop an `.mzML` or `.mzML.gz` file, or choose "Try an example" to load a small synthetic run. The tabs follow the order of an analysis.
+Open the site and drop an `.mzML` or `.mzML.gz` file, or choose "Try an example" to load a small synthetic run. In the example, cosine links two of its four compound families and modified cosine links all four, which shows what the choice of metric does. The tabs follow the order of an analysis.
 
 | Tab | What it does |
 |---|---|
-| **Data** | Open a run and an optional blank; set preprocessing. After loading: an overview with MS levels, retention-time and m/z range, polarity, instrument, precursor charge and purity, warnings and a TIC preview |
+| **Data** | Open a run and an optional blank; set preprocessing. After loading, the comparison starts by itself: **Heatmap**, **Elution map** (one block per match of two ions, over the time they elute, scored once from their averaged MS2 spectra), **Score histogram** and **Network** subtabs, with the run overview (MS levels, retention-time and m/z range, polarity, instrument, precursor charge and purity, warnings) at the side and the TIC or base-peak chromatogram in a drop-down above |
 | **Explore** | TIC and base-peak chromatograms above an MS1/MS2 spectrum viewer; searchable scan table; extracted-ion chromatograms with an adduct calculator; search for fragments and neutral losses |
 | **Annotate** | Label MS2 spectra from your own MSP or MGF library or a preloaded public one, including analog search |
 | **Features** | "What is in my sample?": one row per fragmented ion with its best library candidate, retention time, MS1 apex intensity and fold change over the blank; grouping of synonyms, filters, evidence plots, accept/reject marks with notes, CSV |
-| **Compare** | All-vs-all heatmap with retention-time axes and traces, score histogram and a list of the top pairs; minimum matched peaks, merging of repeat scans, ordering by retention time, precursor m/z or clustering |
-| **Network** | Molecular network of the comparison, with node colouring, labels, cluster table and spectrum search |
 
 Clicking a pair opens its mirror plot, with direct and precursor-shifted peak matches. Matrices (CSV, TSV, JSON), networks (CSV, GraphML), tables, chromatograms, spectra, library candidates and figures can be exported. Network and spectrum exports carry the library candidates, and the analysis record names the library and search settings.
 
@@ -29,7 +27,7 @@ Clicking a pair opens its mirror plot, with direct and precursor-shifted peak ma
 
 Library hits are **candidates**, not identifications: they are shown as "cand." or "analogue of" wherever a spectrum appears.
 
-**Ion-trap MS2** needs a wider tolerance than the default. Choose the ion-trap preset (0.35 Da, 0 ppm) on the Data tab. PASS warns when a file says its MS2 spectra come from an ion trap but they are read narrowly, and when other data are read with 0.1 Da or more; a preset chosen for one file is not carried to the next.
+**Ion-trap MS2** needs a wider tolerance than the default. Choose the ion-trap preset (0.35 Da, 0 ppm) under Processing settings on the Data tab. PASS warns when a file says its MS2 spectra come from an ion trap but they are read narrowly, and when other data are read with 0.1 Da or more; a preset chosen for one file is not carried to the next.
 
 A desktop window is recommended. In small, narrow or zoomed windows the page scrolls instead of filling the window.
 
@@ -121,7 +119,7 @@ A desktop browser is recommended for files over about 100 MB.
 rustup target add wasm32-unknown-unknown
 cargo install wasm-bindgen-cli --version 0.2.130 --locked
 bash web/build.sh
-python -m http.server --directory web     # http://localhost:8000
+python tools/serve.py     # http://localhost:8080, without caching
 ```
 
 `web/` is then a self-contained static site that needs no server code or special headers. `.github/workflows/pages.yml` publishes it to GitHub Pages on a version tag or a manual run; enable Pages with "GitHub Actions" as the source first.

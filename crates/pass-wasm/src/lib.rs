@@ -297,6 +297,16 @@ impl Session {
         self.raw.indices_with_peaks(if level == 1 { 1 } else { 2 })
     }
 
+    /// Highest unprocessed intensity of each spectrum of a level. Not `bpi`:
+    /// what a file declares can be on another scale than its peaks.
+    #[wasm_bindgen(js_name = strongestPeaks)]
+    pub fn strongest_peaks(&self, level: u8) -> Vec<f32> {
+        self.acquisition(level)
+            .into_iter()
+            .map(|i| self.raw.peaks(i as usize).1.iter().copied().fold(0.0, f32::max))
+            .collect()
+    }
+
     /// Precursor purity of each spectrum of a level, NaN when unknown (always
     /// for MS1), see [`RawStore::purity`].
     pub fn purity(&self, level: u8) -> Vec<f32> {

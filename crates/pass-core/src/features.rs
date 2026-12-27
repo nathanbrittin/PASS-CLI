@@ -154,14 +154,20 @@ pub fn find(raw: &RawStore, tolerance: Tolerance, rt_window: f32) -> Result<Vec<
     Ok(features)
 }
 
+/// An ion missing from this many MS1 spectra in a row has not stopped eluting.
+const MAX_MISSING: usize = 2;
+/// Minutes to either side of its apex over which an ion is followed. One that is
+/// there for longer is a background ion, and how long does not matter.
+const MAX_REACH: f32 = 10.0;
+
 /// The MS1 spectra of a run in retention time order.
-struct Traces<'a> {
+pub(crate) struct Traces<'a> {
     raw: &'a RawStore,
     ms1: Vec<u32>,
 }
 
 impl<'a> Traces<'a> {
-    fn new(raw: &'a RawStore) -> Self {
+    pub(crate) fn new(raw: &'a RawStore) -> Self {
         let scans = raw.scans();
         let mut ms1: Vec<u32> = (0..raw.len() as u32)
             .filter(|&i| scans.level[i as usize] == 1)
@@ -192,6 +198,40 @@ impl<'a> Traces<'a> {
             }
         }
         best
+    }
+
+    /// How far, in minutes, the ion of the m/z `window` keeps an intensity of
+    /// at least `floor` before and after its apex at `apex_rt`.
+    pub(crate) fn extent(&self, window: (f64, f64), polarity: i8, apex_rt: f32, floor: f32) -> (f32, f32) {
+        let rt = |i: u32| self.raw.scans().rt[i as usize];
+        let before = self.ms1.partition_point(|&i| rt(i) < apex_rt);
+        let after = self.ms1.partition_point(|&i| rt(i) <= apex_rt);
+        let reach = |scans: &mut dyn Iterator<Item = &u32>| {
+            let (mut last, mut missing) = (apex_rt, 0);
+            for &i in scans {
+                let own = self.raw.scans().polarity[i as usize];
+                if polarity != 0 && own != 0 && own != polarity {
+                    continue;
+                }
+                if (rt(i) - apex_rt).abs() > MAX_REACH {
+                    break;
+                }
+                if self.raw.summed(i as usize, window) >= floor {
+                    last = rt(i);
+                    missing = 0;
+                } else {
+                    missing += 1;
+                    if missing > MAX_MISSING {
+                        break;
+                    }
+                }
+            }
+            last
+        };
+        (
+            reach(&mut self.ms1[..before].iter().rev()),
+            reach(&mut self.ms1[after..].iter()),
+        )
     }
 }
 

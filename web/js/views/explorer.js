@@ -538,7 +538,7 @@ export class Explorer {
     const empty = maxima.filter((max) => !max).length;
     const marked = events.some((scans) => scans.length) ? ' Triangles mark the MS2 scans of each precursor.' : '';
     $('#xic-status').textContent = order.length
-      ? `${formatCount(mzs.length)} traces over ${formatCount(order.length)} MS1 spectra, ${window}.${empty ? ` ${formatCount(empty)} without signal.` : ''}${marked}`
+      ? `${formatCount(mzs.length)} trace${mzs.length === 1 ? '' : 's'} over ${formatCount(order.length)} MS1 spectra, ${window}.${empty ? ` ${formatCount(empty)} without signal.` : ''}${marked}`
       : 'There are no MS1 spectra of this polarity to extract from.';
   }
 

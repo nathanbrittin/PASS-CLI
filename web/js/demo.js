@@ -1,20 +1,25 @@
 // Deterministic synthetic LC-MS run for "Try an example": a few compound
 // families whose analogues share fragments directly or after the precursor mass
 // difference, plus unrelated compounds. Centroided, positive mode, charge 1.
+// The lysophosphatidylcholines and the flavonoid with its hexoside share enough
+// fragments for plain cosine to link them; the other analogues need a modified
+// metric, which is what the example is there to show.
 
 const PROTON = 1.007276;
 const ISOTOPE = 1.003355;
 
 // Each family lists [m/z, relative intensity] fragments. Fragments at or above
-// `moves` carry the modification, so they shift with an analogue's mass.
+// `moves` carry the modification, so they shift with an analogue's mass. The
+// member at the `hexoside` mass difference loses its sugar whole instead.
 const FAMILIES = [
   {
-    precursor: 303.0499, moves: 190, times: [1.2, 1.9, 2.6, 3.3], deltas: [0, 15.9949, 14.0157, 162.0528],
+    precursor: 303.0499, moves: 190, times: [1.2, 1.9, 2.6, 3.3], deltas: [0, 15.9949, 14.0157, 162.0528], hexoside: 162.0528,
     fragments: [[68.9971, 14], [121.0284, 32], [137.0233, 55], [153.0182, 100], [165.0182, 41], [201.0546, 28], [229.0495, 73], [247.0601, 36], [257.0444, 62], [285.0394, 47]],
   },
   {
-    precursor: 496.3398, moves: 250, times: [5.9, 6.4, 6.9, 7.4], deltas: [0, 28.0313, 26.0157, 2.0157],
-    fragments: [[86.0964, 30], [104.1070, 58], [124.9998, 44], [166.0628, 18], [184.0733, 100], [258.1101, 35], [313.2737, 49], [339.2894, 22], [419.2557, 38], [478.3292, 64]],
+    // LPC 16:0 with 16:1, 18:1 and 18:0: the headgroup ions dominate and are common to all.
+    precursor: 496.3398, moves: 300, times: [5.9, 6.4, 6.9, 7.4], deltas: [-2.0157, 0, 26.0157, 28.0313],
+    fragments: [[60.0808, 24], [71.0730, 16], [86.0964, 38], [104.1070, 58], [124.9998, 34], [166.0628, 14], [184.0733, 100], [258.1101, 8], [313.2737, 14], [419.2557, 7], [478.3292, 16]],
   },
   {
     precursor: 520.3130, moves: 260, times: [3.9, 4.4, 4.9], deltas: [0, 14.0157, 57.0215],
@@ -32,6 +37,13 @@ const SINGLETONS = [
   { precursor: 609.2807, time: 7.8, fragments: [[149.0233, 18], [174.0913, 46], [195.0652, 100], [236.1281, 29], [397.2122, 57], [448.1966, 74], [495.2490, 21], [577.2545, 33]] },
 ];
 
+/** Fragments of the family member that differs from the first by `delta`. */
+function memberFragments({ precursor, fragments, moves, hexoside }, delta) {
+  if (delta !== hexoside) return fragments.map(([mz, intensity]) => [mz >= moves ? mz + delta : mz, intensity]);
+  // The intact aglycone and a small sugar ion, over the aglycone's own fragments.
+  return [...fragments.map(([mz, intensity]) => [mz, intensity * 0.4]), [85.0284, 10], [precursor, 100]];
+}
+
 function compounds() {
   const list = [];
   FAMILIES.forEach((family, f) => {
@@ -40,7 +52,7 @@ function compounds() {
         precursor: family.precursor + delta,
         time: family.times[k],
         height: 1.5e6 * (1 + ((f + 2 * k) % 4)),
-        fragments: family.fragments.map(([mz, intensity]) => [mz >= family.moves ? mz + delta : mz, intensity]),
+        fragments: memberFragments(family, delta),
       });
     });
   });

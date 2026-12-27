@@ -94,6 +94,19 @@ fn entries_of_unknown_charge_keep_fragments_above_the_precursor() {
 }
 
 #[test]
+fn an_absolute_intensity_floor_does_not_touch_library_entries() {
+    let mut params = Params::default();
+    params.ms2.min_intensity = 500.0;
+    params.ms2.min_relative = 0.1;
+    let mut reader = LibraryReader::new(LibraryFormat::Msp, &params);
+    reader
+        .feed(b"NAME: x\nPRECURSORMZ: 300\nNum Peaks: 3\n100 5\n150 1\n200 100\n")
+        .unwrap();
+    // The relative floor still applies.
+    assert_eq!(reader.finish().unwrap().spectra.peaks(0).0, [200.0]);
+}
+
+#[test]
 fn msp_entries_are_read_across_dialects_and_malformed_ones_counted() {
     // Lines split across chunks.
     let library = read(LibraryFormat::Msp, MSP, 7);

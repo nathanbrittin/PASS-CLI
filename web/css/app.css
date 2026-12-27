@@ -186,6 +186,7 @@ input[aria-invalid="true"] { border-color: var(--error-fg); border-width: 2px; }
 .notice.error { background: var(--error-bg); color: var(--error-fg); display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
 .notice.warn { background: var(--warn-bg); color: var(--warn-fg); }
 .notice.warn button:not(.primary) { color: var(--fg); }
+.notice.info { background: var(--surface-2); border: 1px solid var(--border); }
 .notice.prominent { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.5rem 1rem; border: 2px solid var(--warn-fg); }
 #error-text { overflow-wrap: anywhere; white-space: pre-wrap; }
 
@@ -270,8 +271,24 @@ caption { text-align: left; }
 
 /* Data tab */
 
-#panel-data > * { max-width: 76rem; margin-left: auto; margin-right: auto; }
-#overview > h2 { margin-top: 0.75rem; }
+/* The run overview beside the comparison; before a run is open, the file form alone. */
+.data-bench.solo { grid-template-columns: minmax(0, 1fr); }
+.data-bench.solo .data-work > * { width: 100%; max-width: 76rem; margin-left: auto; margin-right: auto; }
+.drawers { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0.5rem; }
+.drawers > .card { flex: 1 1 16rem; min-width: 0; margin: 0; padding: 0.1rem 0.9rem; }
+.drawers > .card[open] { flex-basis: 100%; padding-bottom: 0.75rem; }
+#overview h2 { font-size: 1.05rem; margin: 0; }
+#overview h3 { margin: 0.25rem 0 0; }
+#overview p { margin: 0; font-size: 0.875rem; overflow-wrap: anywhere; }
+#overview .level-cards { grid-template-columns: minmax(0, 1fr); gap: 0.5rem; }
+#overview .level-card { padding: 0.5rem 0.7rem; }
+#overview .next-steps { flex-direction: column; gap: 0.35rem; }
+#overview .next-steps button { font-size: 0.875rem; text-align: left; }
+#example-note button { margin-top: 0.4rem; }
+#overview .level-card { font-size: 0.85rem; }
+#overview .level-card dl { font-size: inherit; column-gap: 0.5rem; }
+.data-bench.collapsed > .sidebar { align-self: start; }
+.summary-note { font-size: 0.85rem; font-weight: 400; color: var(--muted); }
 
 .drop-zone {
   display: flex;
@@ -394,8 +411,14 @@ dialog::backdrop { background: rgb(0 0 0 / 55%); }
   .sub-panel > .vtable { flex: 1 1 0; height: auto; min-height: 14rem; }
   .sub-panel > #xic-canvas { flex: 1 0 16rem; height: 16rem; }
 
-  #compare-view, #network-view, #library-view { display: flex; flex-direction: column; height: 100%; min-height: 0; }
-  #compare-view > .workbench, #network-view > .workbench, #library-view > .workbench { flex: 1 1 0; min-height: 28rem; }
+  #panel-data { display: flex; flex-direction: column; }
+  .data-bench { flex: 1 1 0; min-height: 24rem; }
+  .data-work > * { flex: none; }
+  /* The basis is what the controls, tabs and smallest heatmap need, so that only the work area scrolls. */
+  .data-work > #compare-view { display: flex; flex-direction: column; flex: 1 0 39rem; min-height: 0; }
+  #network-view, #library-view { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+  #network-view > .workbench { flex: 1 1 0; min-height: 22rem; }
+  #library-view > .workbench { flex: 1 1 0; min-height: 28rem; }
   .workbench { grid-template-rows: minmax(0, 1fr); }
   .sidebar { max-height: 100%; }
   .workarea { min-height: 0; overflow: auto; }

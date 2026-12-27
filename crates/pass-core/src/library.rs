@@ -128,10 +128,15 @@ pub struct LibraryReader {
 }
 
 impl LibraryReader {
+    /// Entries are prepared as the MS2 spectra of a run under `params`, except
+    /// for the absolute intensity floor: library intensities are only relative,
+    /// so a floor in the counts of a run would remove most of their peaks.
     pub fn new(format: LibraryFormat, params: &Params) -> Self {
+        let mut params = params.clone();
+        params.ms2.min_intensity = 0.0;
         Self {
             format,
-            preparer: Preparer::new(params),
+            preparer: Preparer::new(&params),
             compounds: Vec::new(),
             skipped: 0,
             entry: None,

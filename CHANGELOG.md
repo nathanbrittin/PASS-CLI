@@ -3,7 +3,8 @@
 ## 3.0.0
 
 ### Added
-- Tabs in workflow order (Data, Explore, Annotate, Features, Compare, Network) in a page that fills the window; small and zoomed windows scroll as before.
+- Tabs in workflow order (Data, Explore, Annotate, Features) in a page that fills the window; small and zoomed windows scroll as before.
+- The Data tab is centred on the pairwise comparison, which starts when a run is read: heatmap, score histogram and network subtabs, the run overview in a side panel, and the chromatogram and processing settings in drop-downs.
 - Feature table: one row per fragmented ion with its best library candidate, MS1 apex, fold change over the blank, synonym grouping by InChIKey, evidence plots, review marks with notes and CSV export.
 - Printable run report, and session files that restore settings, candidates, review marks and network thresholds for the same run, without storing spectra.
 - Library candidates and repeat-scan counts in network and spectrum exports; library provenance in the analysis record.
@@ -13,9 +14,15 @@
 - Preloaded public spectral libraries, downloaded from the site only when chosen; hits show accession, licence, reverse score and explained intensity.
 - Library candidates are labelled across the explorer and the comparison views.
 - Minimum matched peaks and merging of repeat MS2 scans for comparisons, a list of the top pairs, and more control over the heatmap and network.
+- Elution map: ions against ions in retention time. A match is one solid block, as large as the ions elute and coloured by the score of their averaged MS2 spectra; clicking it shows the mirror plot, both ion chromatograms and the scans behind it. Colour, trace and block options, an outline for matches whose precursors differ by more than a chosen m/z, PNG and CSV export.
+- The absolute minimum intensity is a main setting next to the relative one. The run overview gives the median base peak to choose it by, and warns when the limit empties half of the spectra or more.
+- Guidance where it is needed: how to read the heatmap and the network, what each metric measures, what shifted peaks mean, the next step in Annotate, and why a list or network is empty, with a button that repeats the comparison with the modified metric.
 
 ### Changed
 - The mirror plot is a docked panel instead of a window that covers the results.
+- In runs with more spectra than the heatmap has pixels, the readout gives the score that the point shows, and a click opens the best pair there instead of zooming in.
+- An absolute minimum intensity no longer removes peaks from library spectra, whose intensities are only relative.
+- The built-in example has compound families that plain cosine links and others that need modified cosine.
 - Command-line documentation moved to `docs/CLI.md`.
 
 ## 2.1.1

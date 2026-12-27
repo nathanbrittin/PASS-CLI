@@ -1,9 +1,11 @@
 //! The unprocessed spectra of a [`Session`]: scan table, single spectra,
-//! extracted ion chromatograms, features and the run summary. Indices are
-//! positions among the MS1 and MS2 spectra in acquisition order.
+//! extracted ion chromatograms, features, their averaged spectra and the run
+//! summary. Indices are positions among the MS1 and MS2 spectra in acquisition
+//! order.
 
-use crate::{error, Session};
-use pass_core::{features, raw};
+use crate::{error, parse_metric, Session, View};
+use pass_core::{elution, export, features, raw};
+use std::rc::Rc;
 use wasm_bindgen::prelude::*;
 
 impl Session {
@@ -131,6 +133,46 @@ impl Session {
         Ok(Features {
             features: features::find(&self.raw, self.params.ms1.tolerance, rt_window).map_err(error)?,
         })
+    }
+
+    /// See [`elution`]: when the ions of `features` elute, and their averaged
+    /// MS2 spectra as a view to score with `metric`.
+    pub fn elution(&self, features: &Features, metric: &str) -> Result<Elution, JsError> {
+        let level = self.params.level(2).clone();
+        let averaged = elution::averages(&self.at(2).set, &self.ms2_ids, &features.features, level.tolerance);
+        let set = Rc::new(averaged);
+        Ok(Elution {
+            spans: elution::spans(&self.raw, &features.features, self.params.ms1.tolerance),
+            view: View {
+                original: Rc::clone(&set),
+                permutation: (0..set.len() as u32).collect(),
+                labels: export::labels(&set),
+                ordered: set,
+                metric: parse_metric(metric)?,
+                level,
+                degree_min_score: self.params.network.min_score,
+            },
+        })
+    }
+}
+
+#[wasm_bindgen]
+pub struct Elution {
+    spans: Vec<elution::Span>,
+    view: View,
+}
+
+#[wasm_bindgen]
+impl Elution {
+    /// Flat `[from, to, width, from, to, width, ...]` in minutes.
+    pub fn spans(&self) -> Vec<f32> {
+        self.spans.iter().flat_map(|s| [s.from, s.to, s.width]).collect()
+    }
+
+    /// The averaged spectra, in the order of the features.
+    #[wasm_bindgen(js_name = intoView)]
+    pub fn into_view(self) -> View {
+        self.view
     }
 }
 

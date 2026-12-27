@@ -1,11 +1,11 @@
 // Mirror plot of two spectra with their matched peaks, in a drawer docked beside
 // the views so that the heatmap, network and lists stay usable.
-import { annotations, shortLabel } from '../annotations.js';
+import { annotations, longLabel, shortLabel } from '../annotations.js';
 import { bus } from '../bus.js';
 import { usage } from '../telemetry.js';
 import { candidateOf, candidateText, loadRepeats } from './toppairs.js';
 import {
-  clamp, formatCount, formatPrecursor, h, metricLabel, niceStep, onThemeChange, PRINT, saveBlob, svg, theme,
+  clamp, formatCount, formatPrecursor, h, matchedPeaks, metricLabel, niceStep, onThemeChange, PRINT, saveBlob, svg, theme,
 } from './util.js';
 
 /** Size of the saved figure; on screen the plot is laid out at its own pixel size. */
@@ -34,10 +34,11 @@ function fit(content, width) {
 /**
  * Self-contained SVG: presentation attributes only, so it renders anywhere. One
  * unit is one pixel at `width` x `height`, so text keeps its size at any width.
- * `titles` names the top and bottom spectrum. `drawCaption` is off on screen,
- * where the drawer shows the caption as text; `note` is a line under it.
+ * `titles` names the top and bottom spectrum. `shifts` tells whether the metric
+ * can match shifted peaks. `drawCaption` is off on screen, where the drawer
+ * shows the caption as text; `note` is a line under it.
  */
-function mirrorSvg(pair, level, titles, caption, pal, { width = WIDTH, height = HEIGHT, drawCaption = true, note = '' } = {}) {
+function mirrorSvg(pair, level, titles, caption, pal, { shifts, width = WIDTH, height = HEIGHT, drawCaption = true, note = '' }) {
   const { a, b, matches } = pair;
   let low = Infinity;
   let high = -Infinity;
@@ -88,11 +89,15 @@ function mirrorSvg(pair, level, titles, caption, pal, { width = WIDTH, height = 
     : svg('circle', { cx: x, cy: y, r: 3, fill: pal.direct }));
   const legend = beside ? width - RIGHT - LEGEND : LEFT + 4;
   const key = beside ? 16 : (row += 18);
+  root.append(marker(legend, key - 4, 'direct'), text(legend + 8, key, shifts ? 'direct match' : 'match'));
+  let next = legend + (shifts ? 105 : 65);
+  if (shifts) {
+    root.append(marker(next, key - 4, 'shifted'), text(next + 8, key, 'shifted match'));
+    next += 105;
+  }
   root.append(
-    marker(legend, key - 4, 'direct'), text(legend + 8, key, 'direct match'),
-    marker(legend + 105, key - 4, 'shifted'), text(legend + 113, key, 'shifted match'),
-    line(legend + 210, key - 4, legend + 222, key - 4, pal.unmatched, { 'stroke-width': 2 }),
-    text(legend + 226, key, 'unmatched'));
+    line(next, key - 4, next + 12, key - 4, pal.unmatched, { 'stroke-width': 2 }),
+    text(next + 16, key, 'unmatched'));
 
   const top = row + 12;
   const middle = top + (height - top - BOTTOM) / 2;
@@ -279,6 +284,36 @@ export class MirrorDialog {
     });
   }
 
+  /**
+   * The averaged spectra of two ions of the elution map, `i` and `j` in the
+   * engine's list. `candidates()` gives the best library candidate of each, or null.
+   */
+  openIons({ i, j, ions, metric, candidates, nav }) {
+    const title = (side, ion) => `${side}: m/z ${formatPrecursor(ion.precursorMz)}, ${ion.rtApex.toFixed(2)} min, `
+      + (ion.scans.length === 1 ? '1 MS2 scan' : `average of ${formatCount(ion.scans.length)} MS2 scans`);
+    return this.request('Mirror plot of two ions', nav, () => this.engine.elutionPair(i, j), () => {
+      const [first, second] = ions;
+      const delta = second.precursorMz - first.precursorMz;
+      return {
+        level: 2,
+        metric,
+        facts: [
+          ['\u0394RT (bottom \u2212 top)', `${signed(second.rtApex - first.rtApex, 2)} min`],
+          ['\u0394 precursor m/z', signed(delta, 4)],
+          ['Charge (top, bottom)', `${chargeText(first.charge, first.polarity)}, ${chargeText(second.charge, second.polarity)}`],
+          ...(first.charge > 1 && first.charge === second.charge
+            ? [['\u0394 neutral mass', `${signed(delta * first.charge, 4)} Da`]] : []),
+        ],
+        spectra: [],
+        candidates,
+        explore: ions.map(({ bestScan }) => ({ acquisition: bestScan })),
+        charged: ions.some(({ charge }) => charge > 1),
+        titles: [title('Top', first), title('Bottom', second)],
+        name: `mirror_mz${first.precursorMz.toFixed(4)}_mz${second.precursorMz.toFixed(4)}`,
+      };
+    });
+  }
+
   /** A query spectrum of the run against a library candidate. */
   openMatch(queryIndex, libraryIndex, metric) {
     const fetch = async () => {
@@ -350,17 +385,17 @@ export class MirrorDialog {
 
   show(pair, view) {
     const shifted = pair.matches.filter((m) => m.shifted).length;
-    const caption = `${metricLabel(view.metric)} ${pair.score.toFixed(4)}, ${formatCount(pair.matched)} matched peaks (${formatCount(pair.matches.length - shifted)} direct, ${formatCount(shifted)} shifted)`;
-    this.current = { pair, ...view, caption };
+    const shifts = view.metric.startsWith('modified-');
+    let caption = `${metricLabel(view.metric)} ${pair.score.toFixed(4)}, ${matchedPeaks(pair.matched)}`;
+    if (shifts) caption += ` (${formatCount(pair.matches.length - shifted)} direct, ${formatCount(shifted)} shifted)`;
+    this.current = { pair, ...view, shifts, caption };
     this.save.disabled = false;
     this.summary.textContent = caption;
     this.facts.replaceChildren(...view.facts.flatMap(([term, value]) => [h('dt', {}, term), h('dd', {}, value)]));
     this.showCandidates();
-    this.caveat.textContent = view.metric.startsWith('modified-') && view.charged
-      ? 'Modified matching shifts fragments by the precursor m/z difference and ignores charge, so singly charged modified fragments of multiply charged precursors can be missed.'
-      : '';
+    this.caveat.textContent = this.remarks(pair, view, shifted).join(' ');
     this.draw();
-    this.explore.replaceChildren(...view.spectra.map(({ acquisition }, k) => {
+    this.explore.replaceChildren(...(view.explore ?? view.spectra).map(({ acquisition }, k) => {
       const show = h('button', { type: 'button', class: 'small' }, `${k ? 'Bottom' : 'Top'} scan in Explore`);
       show.addEventListener('click', () => bus.emit('show-spectrum', acquisition));
       return show;
@@ -375,32 +410,48 @@ export class MirrorDialog {
     usage.feature('mirror');
   }
 
+  /** What the reader has to know to read this match. */
+  remarks({ a, b, matched }, { analysis, spectra, metric, charged }, shifted) {
+    const remarks = [];
+    const { minMatched } = analysis ?? {};
+    if (matched < minMatched && spectra[0].display !== spectra[1].display) {
+      remarks.push(`This pair has ${matchedPeaks(matched)}, below the minimum of ${formatCount(minMatched)}, so it counts as 0 in the comparison.`);
+    }
+    if (shifted) {
+      remarks.push(`Diamonds mark peaks matched after a shift by the precursor m/z difference (${Math.abs(b.precursorMz - a.precursorMz).toFixed(4)}). `
+        + 'Such fragments may contain the part in which the two ions differ.');
+    }
+    if (metric.startsWith('modified-') && charged) {
+      remarks.push('Modified matching shifts fragments by the precursor m/z difference and ignores charge, so singly charged modified fragments of multiply charged precursors can be missed.');
+    }
+    return remarks;
+  }
+
   /** Lay the plot out for the width it has. */
   draw() {
     if (!this.current) return;
-    const { pair, level, titles, caption } = this.current;
+    const { pair, level, titles, caption, shifts } = this.current;
     this.drawnWidth = this.plot.clientWidth;
     const width = Math.max(MIN_WIDTH, this.drawnWidth);
     const height = Math.round(clamp(width * 0.7, 360, 480));
-    this.plot.replaceChildren(mirrorSvg(pair, level, titles, caption, theme(), { width, height, drawCaption: false }));
+    this.plot.replaceChildren(mirrorSvg(pair, level, titles, caption, theme(), { shifts, width, height, drawCaption: false }));
   }
 
   showCandidates() {
-    const { analysis, spectra, candidate } = this.current;
-    const lines = candidate ? [candidate] : spectra.flatMap(({ display }, k) => {
-      const text = candidateText(analysis, display);
-      return text ? [`${k ? 'Bottom' : 'Top'}: ${text}`] : [];
-    });
+    const { analysis, spectra, candidate, candidates } = this.current;
+    const both = candidates ? candidates().map((annotation) => longLabel(annotation))
+      : spectra.map(({ display }) => candidateText(analysis, display));
+    const lines = candidate ? [candidate] : both.flatMap((text, k) => (text ? [`${k ? 'Bottom' : 'Top'}: ${text}`] : []));
     this.candidates.replaceChildren(...lines.map((line) => h('p', {}, line)));
   }
 
   async saveSvg() {
     if (!this.current) return;
-    const { pair, level, titles, name, caption, analysis, spectra } = this.current;
-    const [top, bottom] = spectra.map(({ display }) => candidateOf(analysis, display)?.annotation);
+    const { pair, level, titles, name, caption, shifts, analysis, spectra, candidates } = this.current;
+    const [top, bottom] = candidates ? candidates() : spectra.map(({ display }) => candidateOf(analysis, display)?.annotation);
     const lines = [titles[0], bottom ? `${titles[1]} \u00b7 ${figureCandidate(bottom)}` : titles[1]];
     const markup = new XMLSerializer().serializeToString(
-      mirrorSvg(pair, level, lines, caption, PRINT, { note: top ? `Top: ${figureCandidate(top)}` : '' }));
+      mirrorSvg(pair, level, lines, caption, PRINT, { shifts, note: top ? `Top: ${figureCandidate(top)}` : '' }));
     usage.feature('export-figure');
     // Labels come from the files; keep the name to safe characters.
     try {

@@ -375,12 +375,14 @@ export class NetworkView {
       h('button', { type: 'button', class: 'sidebar-toggle small' }, 'Hide panel'),
       section('Thresholds', true, form),
       section('Find spectra', true, search, this.foundStatus, this.found),
-      section('Appearance', true, ...appearance),
+      section('Appearance', false, ...appearance),
       section('Export the shown network', false, exports));
 
     this.showAll = button('Show all clusters', () => this.isolate(-1));
     this.showAll.hidden = true;
     this.status = h('p', { class: 'help', 'aria-live': 'polite' });
+    /** Shown with an empty network; the page controller labels the button and runs it. */
+    this.remedy = h('p', { hidden: true }, h('button', { type: 'button', 'data-modified': true }));
     const toolbar = h('div', { class: 'toolbar' },
       h('div', { class: 'button-group', role: 'group', 'aria-label': 'Network zoom' },
         button('+', () => this.zoom(1.5), { 'aria-label': 'Zoom in' }),
@@ -394,12 +396,12 @@ export class NetworkView {
     });
     this.legend = h('div', { class: 'network-legend' });
     this.readout = h('p', { class: 'readout' });
-    const help = h('p', { id: 'network-help', class: 'help' },
-      'Scroll or pinch to zoom, drag the background to pan or a node to move it. Click a node for its details or an edge for its mirror plot. Keyboard: arrow keys pan, + and \u2212 zoom, 0 fits, Escape clears the selection; the tables below reach every cluster and comparison.');
-    this.details = h('aside', { class: 'network-details', 'aria-label': 'Selected spectrum', 'aria-live': 'polite' });
-    const main = h('div', { class: 'network-main' },
+    const help = h('details', {}, h('summary', {}, 'Mouse and keys'), h('p', { id: 'network-help', class: 'help' },
+      'Scroll or pinch to zoom, drag the background to pan or a node to move it. Click a node for its details or an edge for its mirror plot. Keyboard: arrow keys pan, + and \u2212 zoom, 0 fits, Escape clears the selection; the tables below reach every cluster and comparison.'));
+    this.details = h('aside', { class: 'network-details', 'aria-label': 'Selected spectrum', 'aria-live': 'polite', hidden: true });
+    this.main = h('div', { class: 'network-main' },
       h('div', { class: 'network-stage' },
-        h('div', { class: 'network-canvas-box' }, this.canvas), this.legend, this.readout, help),
+        this.readout, h('div', { class: 'network-canvas-box' }, this.canvas), this.legend, help),
       this.details);
 
     this.componentRows = h('tbody');
@@ -413,7 +415,7 @@ export class NetworkView {
     this.edgeList.addEventListener('toggle', () => this.listEdges());
 
     root.replaceChildren(h('div', { class: 'workbench' }, sidebar,
-      h('div', { class: 'workarea' }, toolbar, this.status, main, this.componentList, this.edgeList)));
+      h('div', { class: 'workarea' }, toolbar, this.status, this.remedy, this.main, this.componentList, this.edgeList)));
     this.resetReadout();
     this.showDetails();
   }
@@ -458,8 +460,8 @@ export class NetworkView {
     /** Thresholds of the network on screen. */
     this.shown = this.thresholds;
     this.inputs.minMatched.min = String(analysis.minMatched);
-    this.matchedHelp.textContent = `Minimum matched peaks starts at the value set in Compare (${analysis.minMatched}), which Top pairs uses too.`
-      + (analysis.minMatched > 0 ? ' Raise it here to be stricter; lower it in Compare to go below it.' : '');
+    this.matchedHelp.textContent = `Minimum matched peaks starts at the value under Scoring options (${analysis.minMatched}), which Top pairs uses too.`
+      + (analysis.minMatched > 0 ? ' Raise it here to be stricter; lower it there to go below it.' : '');
     this.writeInputs();
   }
 
@@ -474,6 +476,7 @@ export class NetworkView {
     this.isolated = -1;
     this.matches = new Set();
     this.showAll.hidden = true;
+    this.remedy.hidden = true;
     this.query.value = '';
     for (const element of [this.status, this.foundStatus, this.found, this.legend, this.componentRows,
       this.componentCaption, this.edgeRows, this.edgeCaption]) {
@@ -714,8 +717,18 @@ export class NetworkView {
 
   summarise() {
     const { linked, edges, components, display } = this.result;
+    const { level, metric } = this.analysis;
+    const modifiable = level === 2 && !metric.startsWith('modified-');
+    this.remedy.hidden = Boolean(edges.length) || !modifiable;
     if (!edges.length) {
-      this.status.textContent = 'No pairs pass these thresholds. Lower the minimum score or matched peaks. For ion-trap MS2, also check the fragment tolerance used to load the run.';
+      let text = 'No pair reaches these limits. Lower the minimum score or matched peaks';
+      if (modifiable) {
+        const modified = metricLabel(`modified-${metric}`);
+        text += `, or compare again with ${modified[0].toLowerCase()}${modified.slice(1)}, which also matches fragments shifted by the precursor m/z difference and can link related compounds`;
+      }
+      text += '.';
+      if (level === 2) text += ' For ion-trap MS2, also check the fragment tolerance used to load the run.';
+      this.status.textContent = text;
       return;
     }
     const unlinked = display.length - linked;
@@ -1265,7 +1278,9 @@ export class NetworkView {
   }
 
   resetReadout() {
-    this.readout.textContent = 'Point at a node or edge for details.';
+    this.readout.textContent = this.selected >= 0
+      ? 'Point at a node or edge for details.'
+      : 'Each dot (node) is a spectrum; a line (edge) joins two similar ones. A cluster often holds one compound or related ones, but a link alone does not prove it. Click a dot or a line for details.';
   }
 
   hover(at) {
@@ -1313,8 +1328,21 @@ export class NetworkView {
 
   select(node) {
     this.selected = node;
-    this.invalidate();
     this.showDetails();
+    if (this.hovered < 0) this.resetReadout();
+    if (node >= 0) this.keepInView(node);
+    this.invalidate();
+  }
+
+  /** Pan just far enough to show a node that the opening details would cut off. */
+  keepInView(node) {
+    const { width, height } = this.size();
+    const t = this.transform;
+    if (!width || !t) return;
+    const x = this.result.x[node] * t.k + t.tx;
+    const y = this.result.y[node] * t.k + t.ty;
+    t.tx += clamp(x, 20, Math.max(20, width - 20)) - x;
+    t.ty += clamp(y, 20, Math.max(20, height - 20)) - y;
   }
 
   key(event) {
@@ -1386,8 +1414,11 @@ export class NetworkView {
 
   showDetails() {
     const node = this.selected;
-    if (node < 0 || !this.result) {
-      this.details.replaceChildren(h('p', { class: 'help' }, 'Click a node, or find a spectrum, to see it here.'));
+    const shown = node >= 0 && Boolean(this.result);
+    this.details.hidden = !shown;
+    this.main.classList.toggle('with-details', shown);
+    if (!shown) {
+      this.details.replaceChildren();
       return;
     }
     const r = this.record(node);

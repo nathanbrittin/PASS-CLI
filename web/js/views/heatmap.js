@@ -23,10 +23,19 @@ const MIN_SPAN = 4;
 const MIN_SIDE = 240;
 /** Span shown by "zoom to pair". */
 const PAIR_SPAN = 32;
+/** Most pairs scored to find the best one under a clicked point. */
+const PICK_CELLS = 250_000;
 /** Cells at least this wide, in CSS pixels, are large enough for hatching. */
 const HATCH_CELL = 8;
 /** Cell value of a pair masked for too few matched peaks. */
 const MASKED = -1;
+
+/**
+ * Start of pixel `i` in source cells when `span` cells from `start` are pooled
+ * into `size` pixels. The pixels partition the cells, so that none is skipped.
+ */
+const pixelEdge = (start, span, size, limit, i) =>
+  Math.min(limit, i === size ? Math.ceil(start + span) : Math.floor(start + (i * span) / size));
 
 /**
  * Colour a window of a square-celled matrix into `canvas`; max-pools when cells
@@ -54,13 +63,8 @@ function renderWindow(canvas, source, sx, sy, span, size, word) {
     return { dx: sx - x0, dy: sy - y0, extent: span };
   }
 
-  // Boundaries partition the source cells, so no cell is skipped.
-  const bounds = (start, limit) => {
-    const edges = new Int32Array(size + 1);
-    for (let i = 0; i <= size; i++) edges[i] = Math.min(limit, Math.floor(start + (i * span) / size));
-    edges[size] = Math.min(limit, Math.ceil(start + span));
-    return edges;
-  };
+  const bounds = (start, limit) =>
+    Int32Array.from({ length: size + 1 }, (_, i) => pixelEdge(start, span, size, limit, i));
   const xs = bounds(sx, width);
   const ys = bounds(sy, height);
   const line = new Float32Array(size);
@@ -122,6 +126,8 @@ export class HeatmapView {
     this.analysis = null;
     this.lut = null;
     this.words = null;
+    /** Counts clicks on pooled points, so that only the latest one is answered. */
+    this.picks = 0;
     this.style = {
       reverse: false, min: 0, max: 1, floor: 0, mask: true, trace: 'tic', labels: 'auto', crosshair: true,
     };
@@ -492,6 +498,15 @@ export class HeatmapView {
     this.onDraw(Boolean(this.count) && (this.crowded() || (this.analysis.size < this.analysis.n && !this.tileCovers())));
   }
 
+  /** What the plot is drawn from, the exact tile or the overview, and the window in its cells. */
+  drawn() {
+    if (this.tileCovers()) {
+      return { source: this.tile, sx: this.x0 - this.tile.col, sy: this.y0 - this.tile.row, span: this.span };
+    }
+    const scale = this.image.width / this.count;
+    return { source: this.image, sx: this.x0 * scale, sy: this.y0 * scale, span: this.span * scale };
+  }
+
   drawFigure(context, layout, pal, dpr) {
     const { x, y, side } = layout;
     context.font = '12px system-ui, sans-serif';
@@ -502,22 +517,7 @@ export class HeatmapView {
       context.fillText('Every spectrum is hidden. Raise the partner limit.', x + side / 2, y + side / 2, side);
       return;
     }
-    let source;
-    let sx;
-    let sy;
-    let span;
-    if (this.tileCovers()) {
-      source = this.tile;
-      sx = this.x0 - this.tile.col;
-      sy = this.y0 - this.tile.row;
-      span = this.span;
-    } else {
-      source = this.image;
-      const scale = this.image.width / this.count;
-      sx = this.x0 * scale;
-      sy = this.y0 * scale;
-      span = this.span * scale;
-    }
+    const { source, sx, sy, span } = this.drawn();
     const part = renderWindow(this.scratch, source, sx, sy, span, Math.round(side * dpr), this.painter());
     if (this.hides()) {
       context.fillStyle = this.hiddenFill(context, layout);
@@ -676,14 +676,18 @@ export class HeatmapView {
     context.textBaseline = 'alphabetic';
     context.textAlign = narrow ? 'right' : 'left';
     if (narrow) context.fillText('Score', left - 6, top + 10);
-    else context.fillText('Score', left, top - 6);
-    if (!narrow && this.hides()) {
+    else context.fillText('Score', left, top - 9);
+    // The overview draws pairs with too few matched peaks as 0, so only an exact tile has them hidden.
+    const { floor, mask } = this.style;
+    const { minMatched } = this.analysis;
+    if (!narrow && (floor > 0 || (mask && minMatched > 0 && this.tileCovers()))) {
       context.fillStyle = this.hiddenFill(context, layout);
       context.fillRect(left, top + side + 10, 14, 12);
       context.strokeRect(left, top + side + 10, 14, 12);
       context.fillStyle = pal.fg;
       context.textBaseline = 'middle';
-      context.fillText('hidden', left + 18, top + side + 16);
+      const lines = floor > 0 ? ['hidden'] : [`< ${formatCount(minMatched)}`, 'matched'];
+      lines.forEach((line, i) => context.fillText(line, left + 18, top + side + 16 + i * 14));
     }
   }
 
@@ -710,18 +714,88 @@ export class HeatmapView {
     this.pointer = at && { x: Math.floor(at.x), y: Math.floor(at.y) };
     this.keyboard = false;
     this.redrawOverlay();
-    if (this.pointer) this.report(this.pointer, [this.readout]);
+    if (this.pointer) this.report(this.pointer, [this.readout], at);
   }
 
-  /** Write the score at a view cell into `targets`, fetching the exact value if necessary. */
-  report({ x, y }, targets) {
+  /**
+   * The pairs behind the point at a view position when several share it: ranges
+   * of cells of the drawn `source`, and of the shown spectra they stand for.
+   */
+  cellsAt({ x, y }) {
+    const { source, sx, sy, span } = this.drawn();
+    const { side } = this.layout;
+    // Drawn in device pixels, pointed at in CSS pixels.
+    const size = Math.round(side * (window.devicePixelRatio || 1));
+    const range = (at, from, start, limit) => {
+      const pixel = clamp(Math.floor(((at - from) / this.span) * side + 1e-6), 0, side - 1);
+      if (span <= size) {
+        const low = clamp(Math.floor(start + (pixel * span) / side), 0, limit - 1);
+        return [low, clamp(Math.ceil(start + ((pixel + 1) * span) / side), low + 1, limit)];
+      }
+      const first = Math.floor((pixel * size) / side);
+      const last = Math.min(size, Math.ceil(((pixel + 1) * size) / side)) - 1;
+      const edge = (i) => pixelEdge(start, span, size, limit, i);
+      return [edge(first), Math.max(edge(last + 1), edge(last) + 1)];
+    };
+    const cols = range(x, this.x0, sx, source.width);
+    const rows = range(y, this.y0, sy, source.height);
+    const spectra = (cells, offset) => (source === this.tile
+      ? cells.map((cell) => cell + offset)
+      : cells.map((cell) => Math.min(this.count, Math.ceil((cell * this.count) / source.width))));
+    return { source, cols, rows, viewCols: spectra(cols, source.col), viewRows: spectra(rows, source.row) };
+  }
+
+  /** What a point that several pairs share shows, and what a click on it does. */
+  describePoint(at) {
+    const { source, cols, rows, viewCols, viewRows } = this.cellsAt(at);
+    if (viewRows[0] < viewCols[1] && viewCols[0] < viewRows[1]) {
+      return 'On the diagonal: spectra compared with themselves. Click to open the best other pair here.';
+    }
+    let best = 0;
+    for (let r = rows[0]; r < rows[1]; r++) {
+      for (let c = cols[0]; c < cols[1]; c++) best = Math.max(best, source.values[r * source.width + c]);
+    }
+    if (best > 0) return `Highest score here: ${best.toFixed(3)} (several pairs share this point). Click to open that pair.`;
+    const { minMatched } = this.analysis;
+    return `No pair here has ${minMatched > 1 ? `${formatCount(minMatched)} matched peaks` : 'matching peaks'}. Click to zoom in.`;
+  }
+
+  /** The best pair, in display positions, of two different spectra behind a shared point; null without one. */
+  async bestPairAt(at) {
+    const { analysis, visible } = this;
+    const { source, viewCols, viewRows } = this.cellsAt(at);
+    // Without the mask, the exact tile also shows pairs below the minimum.
+    const minMatched = source === this.tile && !this.style.mask ? 0 : analysis.minMatched;
+    const row = visible[viewRows[0]];
+    const col = visible[viewCols[0]];
+    const height = visible[viewRows[1] - 1] - row + 1;
+    const width = visible[viewCols[1] - 1] - col + 1;
+    // Hidden spectra can spread a point over too many exact pairs.
+    if (height * width > PICK_CELLS) return null;
+    const { values, matched } = await this.engine.tile(analysis, { row, col, rows: height, cols: width });
+    let best = null;
+    let score = 0;
+    for (let r = viewRows[0]; r < viewRows[1]; r++) {
+      for (let c = viewCols[0]; c < viewCols[1]; c++) {
+        const k = (visible[r] - row) * width + (visible[c] - col);
+        if (r === c || values[k] <= score || matched[k] < minMatched) continue;
+        score = values[k];
+        best = { row: visible[r], col: visible[c] };
+      }
+    }
+    return best;
+  }
+
+  /**
+   * Write the score at a view cell into `targets`, fetching the exact value if
+   * necessary. `at` is the exact position within the cell, by default its middle.
+   */
+  report({ x, y }, targets, at = { x: x + 0.5, y: y + 0.5 }) {
     clearTimeout(this.hoverTimer);
     const analysis = this.analysis;
     const write = (message) => { for (const target of targets) target.textContent = message; };
     if (this.crowded()) {
-      const scale = this.image.width / this.count;
-      const value = this.image.values[Math.floor(y * scale) * this.image.width + Math.floor(x * scale)];
-      write(`Around spectra ${formatCount(y + 1)} and ${formatCount(x + 1)}: highest score near ${value.toFixed(3)}. Zoom in to read single pairs.`);
+      write(this.describePoint(at));
       return;
     }
     const row = this.visible[y];
@@ -737,22 +811,38 @@ export class HeatmapView {
     this.hoverTimer = setTimeout(async () => {
       try {
         const exact = await this.engine.tile(analysis, { row, col, rows: 1, cols: 1 });
-        const at = this.keyboard ? this.cursor : this.pointer;
-        if (this.analysis === analysis && at && at.x === x && at.y === y) show(exact.values[0], exact.matched[0]);
+        const current = this.keyboard ? this.cursor : this.pointer;
+        if (this.analysis === analysis && current && current.x === x && current.y === y) show(exact.values[0], exact.matched[0]);
       } catch (error) {
         if (this.analysis === analysis && error.name !== 'AbortError') this.onError(error);
       }
     }, 80);
   }
 
-  pick(at) {
-    if (this.crowded()) this.zoomAt(8, at);
-    else this.onPick(this.visible[Math.floor(at.y)], this.visible[Math.floor(at.x)]);
+  /** Open the pair at a view position; of several sharing the point, the best one, or zoom in if there is none. */
+  async pick(at) {
+    const pick = ++this.picks;
+    if (!this.crowded()) {
+      this.onPick(this.visible[Math.floor(at.y)], this.visible[Math.floor(at.x)]);
+      return;
+    }
+    const { analysis, visible, x0, y0, span } = this;
+    const current = () => pick === this.picks && this.analysis === analysis && this.visible === visible
+      && this.x0 === x0 && this.y0 === y0 && this.span === span;
+    try {
+      const best = await this.bestPairAt(at);
+      if (!current()) return;
+      if (best) this.onPick(best.row, best.col);
+      else this.zoomAt(8, at);
+    } catch (error) {
+      if (current() && error.name !== 'AbortError') this.onError(error);
+    }
   }
 
   key(event) {
     if (!this.analysis || !this.count || !this.layout || event.ctrlKey || event.metaKey || event.altKey) return;
-    const step = event.shiftKey ? Math.max(2, Math.round(this.span / 10)) : Math.max(1, Math.round(this.span / this.layout.side));
+    // Rounded down, so that no point is stepped over.
+    const step = event.shiftKey ? Math.max(2, Math.round(this.span / 10)) : Math.max(1, Math.floor(this.span / this.layout.side));
     const moves = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] };
     const move = moves[event.key];
     const action = {

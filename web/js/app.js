@@ -15,7 +15,7 @@ import { MirrorDialog } from './views/mirror.js';
 import { NetworkView } from './views/network.js';
 import { Plot } from './views/plot.js';
 import { SettingsForm } from './views/settings.js';
-import { $, fileStem, formatCount, h, saveBlob, setupTabs } from './views/util.js';
+import { $, fileStem, formatCount, h, metricLabel, saveBlob, setupTabs } from './views/util.js';
 
 const VERSION = '3.0.0';
 const STAGES = {
@@ -55,6 +55,8 @@ const state = {
   session: null,
   /** Library provenance of candidates restored from a session, while they are still shown. */
   restoredLibrary: null,
+  /** The settings form as it starts, as JSON, to tell whether it has been changed. */
+  defaultParams: '',
   /** Settings as they were before a session was opened, while it still waits. */
   settingsBefore: null,
 };
@@ -126,6 +128,14 @@ function updateControls() {
   $('#export-menu [data-report]').disabled = working || !state.loaded?.dataset.run.ms2;
   $('#export-note').hidden = compared;
   for (const input of document.querySelectorAll('#network-form input')) input.disabled = state.busy;
+  const modified = compare?.modifiedMetric();
+  for (const button of document.querySelectorAll('[data-modified]')) {
+    button.hidden = !modified;
+    button.disabled = working;
+    if (!modified) continue;
+    const label = metricLabel(modified);
+    button.textContent = `Compare with ${label[0].toLowerCase()}${label.slice(1)}`;
+  }
   compare?.setBusy(working);
   library?.setBusy(working);
   features?.setBusy(working);
@@ -170,10 +180,6 @@ function tabBlocker(name) {
   if (!state.loaded) return ['needs a run', 'Open a run on the Data tab first.'];
   const { levels, run } = state.loaded.dataset;
   if (name === 'features' && !run.ms2) return ['no MS2', 'Features are built from MS2 spectra, and this run has none.'];
-  if (name === 'compare' && !levels[1]?.n && !levels[2]?.n) {
-    return ['no spectra', 'This run has no MS1 or MS2 spectra with peaks to compare.'];
-  }
-  if (name === 'network' && !compare.current()) return ['compare first', 'Compare spectra on the Compare tab first.'];
   return null;
 }
 
@@ -192,9 +198,6 @@ function updateTabs() {
 function onTab(tab) {
   if (tab.id === 'tab-explore') {
     usage.feature('explorer');
-  } else if (tab.id === 'tab-network') {
-    usage.feature('network');
-    network.compute();
   }
 }
 
@@ -207,14 +210,20 @@ function showTab(name) {
   return true;
 }
 
-/** The Data tab shows the file form or the run overview; the header names a loaded run. */
+/** The Data tab shows the file form, or the run overview beside the comparison; the header names a loaded run. */
 function layoutData() {
   const { loaded, choosing } = state;
-  $('#open-card').hidden = Boolean(loaded) && !choosing;
+  const shown = Boolean(loaded) && !choosing;
+  $('#open-card').hidden = shown;
   $('#open-cancel').hidden = !loaded;
-  $('#overview').hidden = !loaded || choosing;
+  $('#overview').hidden = !shown;
+  $('#data-bench').classList.toggle('solo', !shown);
+  $('#compare-view').hidden = !shown;
+  $('#tic-card').hidden = !shown || !previewScans.length;
   $('#run-chip').hidden = !loaded;
   elements.openAnother.hidden = !loaded;
+  if (choosing) compare?.mirror.close();
+  updateStale();
 }
 
 /** What to tell someone who offers a file that cannot be opened as a run. */
@@ -277,6 +286,10 @@ function updateStale() {
   for (const button of document.querySelectorAll('[data-preset]')) {
     button.setAttribute('aria-pressed', String(Boolean(settings.defaults) && settings.matches(MS2_PRESETS[button.dataset.preset])));
   }
+  // Beside a loaded run there is no room for the advice, and the file's own warning gives it.
+  const unchanged = loaded && !state.choosing ? '(defaults)' : '(defaults suit high-resolution MS2; open for ion trap)';
+  $('#settings-state').textContent = !params ? '(needs correction)'
+    : JSON.stringify(params) === state.defaultParams ? unchanged : '(changed from the defaults)';
 }
 
 /** Six significant digits hide the f32 round-off of the parameters. */
@@ -357,6 +370,7 @@ async function load(file, blank) {
   state.restoredLibrary = null;
   features.clear();
   preview.setData(null);
+  previewScans = [];
   // Review marks belong to one run; reading it again with other settings keeps them.
   if (state.loaded && !sameFile(state.loaded.file, file)) review.clear();
   if (state.trap) state.trap = settings.matches(MS2_PRESETS.trap) ? { file } : null;
@@ -384,11 +398,13 @@ async function load(file, blank) {
     if (scans) {
       library.setDataset(dataset, scans);
       previewScans = explorer.ms1;
-      preview.setData(explorer.traceData('tic'));
-      $('#tic-card').hidden = !previewScans.length;
+      preview.setData(explorer.traceData($('#tic-trace').value));
+      layoutData();
       // After the library view, which drops the candidates of the previous run.
       await resumeSession();
-      // Resuming a session may have read the file again.
+      // Resuming a session may have read the file again, which does the rest itself.
+      // The comparison is what the run is opened for, so it starts without being asked.
+      if (state.loaded.dataset === dataset) await compare.run();
       if (state.loaded.dataset === dataset) await features.setDataset(dataset);
     }
   } catch (error) {
@@ -397,10 +413,13 @@ async function load(file, blank) {
 }
 
 /** Say where an opened session stands; `apply` offers to put it on a run it was not saved for. */
-function showSessionNote(message, apply = false) {
+function showSessionNote(message, { apply = false, done = false } = {}) {
   $('#session-text').textContent = message;
   $('#session-apply').hidden = !apply;
   $('#session-discard').textContent = state.session ? 'Discard session' : 'Dismiss';
+  // Only a session that is in place, with nothing left to do, is not a warning.
+  $('#session-note').classList.toggle('warn', !done);
+  $('#session-note').classList.toggle('info', done);
   $('#session-note').hidden = false;
 }
 
@@ -417,7 +436,7 @@ async function resumeSession(force = false) {
     const { name, ms1, ms2 } = session.file;
     showSessionNote(`The opened session was saved for "${name}" (${formatCount(ms1)} MS1, ${formatCount(ms2)} MS2). `
       + `The loaded run differs in ${different.join(', ')}. Open that file to restore the session. Applied to this run, `
-      + 'its candidates and review marks may land on the wrong spectra.', true);
+      + 'its candidates and review marks may land on the wrong spectra.', { apply: true });
     return;
   }
   const params = settings.validate();
@@ -435,7 +454,7 @@ async function resumeSession(force = false) {
     : '';
   const marks = session.review.length;
   showSessionNote(`Session restored: ${formatCount(session.annotations.length)} library candidates and `
-    + `${formatCount(marks)} review mark${marks === 1 ? '' : 's'}. The library itself is not part of a session.${blankNote}`);
+    + `${formatCount(marks)} review mark${marks === 1 ? '' : 's'}. The library itself is not part of a session.${blankNote}`, { done: !blankNote });
 }
 
 async function openSession(file) {
@@ -466,7 +485,7 @@ async function openSession(file) {
   const { name, ms1, ms2 } = session.file;
   const blankNote = session.blank ? ` and the blank "${session.blank}"` : '';
   showSessionNote(`Session opened. Now open "${name}" (${formatCount(ms1)} MS1, ${formatCount(ms2)} MS2)${blankNote} `
-    + 'to restore it; its settings are already filled in.', Boolean(state.loaded));
+    + 'to restore it; its settings are already filled in.', { apply: Boolean(state.loaded) });
 }
 
 /** Provenance of the library candidates on screen, or null. */
@@ -525,9 +544,8 @@ function runCard(run) {
     ['Polarity', run.polarity],
     ['Data type', run.profile ? 'profile' : 'centroid or not stated'],
     ['Instrument', run.instrument ?? 'not stated'],
-    ['Compression', run.compressed ? 'gzip' : 'none'],
   ];
-  if (run.ms2) rows.push(['MS2 analyser', run.lowResolutionMs2 ? 'ion trap (low resolution)' : 'not an ion trap, or not stated']);
+  if (run.lowResolutionMs2) rows.push(['MS2 analyser', 'ion trap (low resolution)']);
   return summaryCard('Run', rows);
 }
 
@@ -539,6 +557,14 @@ function purityText(purity) {
   return `median ${Math.round(100 * median)}% (known for ${formatCount(known.length)} of ${formatCount(purity.length)})`;
 }
 
+/** How intense the spectra are, to choose an absolute intensity limit by. */
+function basePeakText(strongest) {
+  const sorted = Float32Array.from(strongest).sort();
+  const middle = sorted[sorted.length >> 1];
+  if (middle < 100) return `median ${Number(middle.toPrecision(2))}`;
+  return `median ${middle < 1e5 ? formatCount(middle) : middle.toExponential(1)}`;
+}
+
 function chargeText(charges) {
   const counts = new Map();
   for (const charge of charges) counts.set(charge, (counts.get(charge) ?? 0) + 1);
@@ -546,14 +572,19 @@ function chargeText(charges) {
     .map(([charge, n]) => `${charge || 'unknown'} (${formatCount(n)})`).join(', ');
 }
 
-function levelCard(level, info, { tolerance }) {
+function levelCard(level, info, params) {
   const { n, summary } = info;
+  const { tolerance } = params[`ms${level}`];
   const rows = [
     ['Spectra', formatCount(n)],
     ['Peaks kept', `${formatCount(summary.peaksKept)} of ${formatCount(summary.peaksIn)}`],
-    ['Sparse spectra', formatCount(summary.sparseSpectra)],
-    ['m/z tolerance', `${short(tolerance.da)} Da or ${short(tolerance.ppm)} ppm`],
+    ['Base peak', basePeakText(info.strongest)],
   ];
+  // These can never reach the minimum number of matched peaks.
+  if (summary.sparseSpectra) {
+    rows.push([`Under ${formatCount(params.network.min_matched)} peaks`, `${formatCount(summary.sparseSpectra)} spectra`]);
+  }
+  rows.push(['m/z tolerance', `${short(tolerance.da)} Da or ${short(tolerance.ppm)} ppm`]);
   if (level === 2) rows.push(['Precursor charge', chargeText(info.charge)], ['Precursor purity', purityText(info.purity)]);
   if (summary.centroidedProfile) rows.push(['Centroided from profile', formatCount(summary.centroidedProfile)]);
   if (summary.blankRemoved) rows.push(['Blank peaks removed', formatCount(summary.blankRemoved)]);
@@ -574,27 +605,43 @@ function showOverview() {
   const levels = [1, 2].filter((level) => dataset.levels[level]?.n > 0);
   $('#summary-levels').replaceChildren(
     runCard(run),
-    ...levels.map((level) => levelCard(level, dataset.levels[level], params[`ms${level}`])));
+    ...levels.map((level) => levelCard(level, dataset.levels[level], params)));
+  $('#example-note').hidden = state.loaded.file !== state.example;
 
   const warnings = [...dataset.warnings];
+  // The limit is in the counts of the file, which differ widely between instruments.
+  for (const level of levels) {
+    const { n, peaks, strongest } = dataset.levels[level];
+    const limit = params[`ms${level}`].min_intensity;
+    const emptied = peaks.reduce((count, kept) => count + (kept === 0), 0);
+    if (limit > 0 && emptied >= n / 2) {
+      warnings.push(`The absolute minimum intensity of ${short(limit)} left no peaks in ${formatCount(emptied)} of ${formatCount(n)} MS${level} spectra `
+        + `(base peak: ${basePeakText(strongest)}). Lower it in Processing settings.`);
+    }
+  }
   if (!levels.length) warnings.push('The file contains no MS1 or MS2 spectra with peaks, so there is nothing to compare.');
   $('#warnings').hidden = !warnings.length;
   $('#warnings').open = warnings.length <= 5;
   $('#warnings-title').textContent = warnings.length === 1 ? '1 warning' : `${formatCount(warnings.length)} warnings`;
   $('#warnings-list').replaceChildren(...warnings.map((warning) => h('li', {}, warning)));
 
-  $('#tic-card').hidden = true;
   $('#settings-card').open = false;
 }
 
-/** A comparison succeeded on the Compare tab; the network is built from it. */
+/** A comparison succeeded; the network is built from it. */
 function onAnalysis(analysis, levelInfo, lut, params) {
   usage.feature('compare');
   if (analysis.order === 'cluster') usage.feature('cluster-order');
   network.setAnalysis(analysis, levelInfo, lut, params);
   network.fileName = state.loaded.dataset.fileName;
   updateControls();
-  if ($('#tab-network').getAttribute('aria-selected') === 'true') network.compute();
+  if (compare.showsNetwork()) network.compute();
+}
+
+/** The Network view of the comparison came to the front. */
+function onNetwork() {
+  usage.feature('network');
+  network.compute();
 }
 
 function setupFiles() {
@@ -674,6 +721,24 @@ function setupFiles() {
   elements.reload.addEventListener('click', () => load(state.loaded.file, state.blank));
 }
 
+/** Popover menus (Export, and the comparison's options) close on a click elsewhere or on Escape. */
+function setupMenus() {
+  document.addEventListener('pointerdown', (event) => {
+    for (const menu of document.querySelectorAll('details.menu[open]')) {
+      if (!menu.contains(event.target)) menu.open = false;
+    }
+  });
+  document.addEventListener('keydown', (event) => {
+    const menu = event.key === 'Escape' && event.target.closest?.('details.menu[open]');
+    if (!menu) return;
+    // The Escape is spent here, not on whatever lies behind the menu.
+    event.preventDefault();
+    event.stopPropagation();
+    menu.open = false;
+    menu.querySelector('summary').focus();
+  }, true);
+}
+
 function setupSettings() {
   settings = new SettingsForm({
     form: $('#settings'),
@@ -724,19 +789,22 @@ async function start() {
   $('#error-close').addEventListener('click', clearError);
   usage.init($('#usage'));
   selectTab = setupTabs($('#app-tabs'), onTab);
-  for (const button of document.querySelectorAll('[data-goto]')) {
-    button.addEventListener('click', () => {
-      if (showTab(button.dataset.goto)) $(`#tab-${button.dataset.goto}`).focus();
-    });
-  }
+  document.addEventListener('click', ({ target }) => {
+    const button = target.closest?.('[data-goto], [data-modified]');
+    if (!button) return;
+    if (button.dataset.modified !== undefined) compare.compareModified();
+    else if (showTab(button.dataset.goto)) $(`#tab-${button.dataset.goto}`).focus();
+  });
   updateTabs();
   setupSidebars();
+  setupMenus();
   setupSettings();
   setupFiles();
 
   try {
     state.engine = new Engine({ onProgress });
     settings.setDefaults(await state.engine.defaultParams());
+    state.defaultParams = JSON.stringify(settings.validate());
   } catch (error) {
     state.engine = null;
     showError(new Error(`PASS could not start. It needs a current browser with WebAssembly and module workers, and must be served over http or https. Details: ${error.message || error}`));
@@ -745,9 +813,11 @@ async function start() {
 
   const { engine } = state;
   const mirror = new MirrorDialog({ engine, onError: showError });
-  compare = new CompareView({ root: $('#compare-view'), engine, runTask, mirror, onError: showError, onAnalysis });
+  compare = new CompareView({
+    root: $('#compare-view'), engine, runTask, mirror, onError: showError, onAnalysis, onNetwork,
+  });
   network = new NetworkView({
-    root: $('#network-view'),
+    root: compare.networkRoot,
     engine,
     mirror,
     onError: showError,
@@ -763,10 +833,12 @@ async function start() {
     live: $('#tic-live'),
     describe: (i) => {
       const [{ x, y }] = preview.data.series;
-      return `${x[i].toFixed(3)} min, TIC ${y[i].toExponential(3)}`;
+      const name = $('#tic-trace').value === 'bpc' ? 'BPI' : 'TIC';
+      return `${x[i].toFixed(3)} min, ${name} ${y[i].toExponential(3)}`;
     },
     onSelect: (i) => bus.emit('show-spectrum', previewScans[i]),
   });
+  $('#tic-trace').addEventListener('change', (event) => preview.setData(explorer.traceData(event.target.value)));
   setupExports({
     engine,
     current: () => {

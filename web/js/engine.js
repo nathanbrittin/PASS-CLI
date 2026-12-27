@@ -19,6 +19,8 @@
  * @property {Float32Array} bpi
  * @property {Int8Array} polarity         1, -1, or 0 when unknown
  * @property {Uint32Array} peaks          peaks kept per spectrum
+ * @property {Float32Array} strongest     highest unprocessed intensity in the spectrum itself; the
+ *   `bpi` that a file declares can be on another scale
  * @property {Uint32Array} acquisition    position of each spectrum in `Scans`
  * @property {Float32Array} purity        MS2: share of the precursor in the isolation
  *   window of the preceding MS1; NaN when unknown (and always for MS1)
@@ -113,6 +115,9 @@
 
 /** Largest level that `order: 'cluster'` accepts. */
 export const MAX_CLUSTER_SPECTRA = 4000;
+
+/** The comparison keeps candidate pairs from this score up (`EDGE_FLOOR` in workers/core.js). */
+export const KEPT_SCORE = 0.5;
 
 /** Canonical metric names; `modified-*` are valid for level 2 only. */
 export const METRICS = [
@@ -485,6 +490,28 @@ export class Engine {
   }
 
   /**
+   * Ions compared by their averaged MS2 spectra, and when they elute. Each ion
+   * is a `Feature` with the minutes `from` and `to` that it spans, and the
+   * `width` in minutes for which it stays without interruption. `matches` holds
+   * the pairs of ions, as places in `ions`, scoring at least 0.5 and sharing at
+   * least `minMatched` peaks, best first. Reports progress with stage 'score';
+   * `cancel()` rejects it with an 'AbortError'.
+   * @param {{metric: string, minMatched?: number, rtWindow?: number}} request
+   * @returns {Promise<{metric: string, minMatched: number, ions: (Feature & {from: number, to: number, width: number})[],
+   *   matches: {a: number, b: number, score: number, matched: number}[]}>}
+   */
+  async elution({ metric, minMatched = 0, rtWindow = 1 }) {
+    const core = this.#requireCore();
+    this.#startScorers();
+    return core.call(this.#nextId++, 'elution', { metric, minMatched, rtWindow });
+  }
+
+  /** The averaged spectra of two ions of the latest `elution`, as `pair` gives those of an analysis. */
+  async elutionPair(i, j) {
+    return this.#requireCore().call(this.#nextId++, 'elutionPair', { i, j });
+  }
+
+  /**
    * Read an .msp or .mgf library. It replaces any loaded library once it
    * succeeds, prepared with the MS2 parameters of the loaded run, and stays
    * usable after another file is loaded. Progress is reported as stage 'read'.
@@ -545,7 +572,7 @@ export class Engine {
     this.#loader?.close(abortError());
     this.#loader = null;
     this.#utility?.abort(['loadLibrary']);
-    const cancellable = ['analyze', 'network', 'export', 'loadLibrary', 'searchLibrary'];
+    const cancellable = ['analyze', 'elution', 'network', 'export', 'loadLibrary', 'searchLibrary'];
     if (this.#core?.abort(cancellable) && this.#scorers) {
       // Only termination stops a worker mid-computation. Replace them at once:
       // a pending tile call still needs workers.

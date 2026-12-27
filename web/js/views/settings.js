@@ -18,13 +18,13 @@ const BASIC = [
   { key: 'min_relative', label: 'Minimum intensity (% of base peak)', levels: BOTH, scale: 100,
     check: (v) => (v >= 0 && v < 100 ? '' : 'Must be at least 0 and below 100.'),
     help: 'Weaker peaks are treated as noise and removed.' },
+  { key: 'min_intensity', label: 'Minimum intensity (absolute)', levels: BOTH, check: nonNegative,
+    help: 'In the counts of the file; a peak must pass both limits. The run overview gives the typical base peak. 0 turns it off.' },
 ];
 
 const ADVANCED = [
   { key: 'top_n', label: 'Keep the N most intense peaks', levels: BOTH, optional: true, check: positiveInteger,
     help: 'Leave empty to keep all peaks.' },
-  { key: 'min_intensity', label: 'Minimum absolute intensity', levels: BOTH, check: nonNegative,
-    help: 'In the units of the file. 0 turns it off.' },
   { key: 'noise_factor', label: 'Noise factor', levels: BOTH, optional: true, check: nonNegative,
     help: 'Keep peaks at least this many times the lowest intensity in the scan. Empty is off.' },
   { key: 'precursor_removal', label: 'Precursor peak removal', levels: [MS2],

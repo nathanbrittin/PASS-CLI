@@ -380,7 +380,7 @@ pub(crate) fn centroid<M: Copy + Into<f64>>(mz: &[M], intensity: &[f32], out: &m
 
 /// Merge peaks closer than twice the tolerance, most intense first (as
 /// `clean_spectrum` in ms_entropy), until none are left that close.
-fn merge(peaks: &mut Vec<Peak>, merged: &mut Vec<Peak>, order: &mut Vec<u32>, tolerance: Tolerance) {
+pub(crate) fn merge(peaks: &mut Vec<Peak>, merged: &mut Vec<Peak>, order: &mut Vec<u32>, tolerance: Tolerance) {
     let twice = Tolerance {
         da: 2.0 * tolerance.da,
         ppm: 2.0 * tolerance.ppm,
