@@ -3,7 +3,7 @@
 ## Unreleased
 
 ### Added
-- Enveda-180 as a preloaded library: 245,883 spectra of about 184,000 synthetic screening compounds.
+- Enveda-180 as a preloaded library: 245,883 spectra of about 171,000 synthetic screening compounds.
 - Documentation pages for the website and the command line, linked as Docs in the header.
 - The structure of the library compound is shaded where an analogue probably differs from it, judged from the shifted and unshifted fragments; also in the saved figure. A mass difference of an isotope peak is pointed out instead.
 - Compounds found in PubChem can be ticked as possible structures of the ion, one or several. The Features tab lists them with their structures, and has a column and a filter for them; they are in its CSV file, the run report and the session file.
