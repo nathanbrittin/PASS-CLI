@@ -86,6 +86,15 @@ impl SpectralLibrary {
         Ok(self.library.compounds[self.entry(index)?].formula.clone())
     }
 
+    /// The ion form as the library writes it, or empty.
+    pub fn adduct(&self, index: u32) -> Result<String, JsError> {
+        Ok(self.library.compounds[self.entry(index)?].adduct.clone())
+    }
+
+    pub fn inchikey(&self, index: u32) -> Result<String, JsError> {
+        Ok(self.library.compounds[self.entry(index)?].inchikey.clone())
+    }
+
     #[wasm_bindgen(js_name = precursorMz)]
     pub fn precursor_mz(&self, index: u32) -> Result<f32, JsError> {
         Ok(self.library.spectra.meta[self.entry(index)?].precursor_mz)

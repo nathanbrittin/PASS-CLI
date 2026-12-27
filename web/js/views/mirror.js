@@ -3,6 +3,7 @@
 import { annotations, longLabel, shortLabel } from '../annotations.js';
 import { bus } from '../bus.js';
 import { usage } from '../telemetry.js';
+import { AnaloguePanel } from './analogues.js';
 import { drawStructure, loadStructures } from './structure.js';
 import { candidateOf, candidateText, loadRepeats } from './toppairs.js';
 import {
@@ -226,6 +227,7 @@ export class MirrorDialog {
     this.save = button('Save as SVG', 'Save the mirror plot as SVG', () => this.saveSvg());
     this.explore = h('div', { class: 'button-group' });
     this.rows = h('tbody');
+    this.analogues = new AnaloguePanel();
     const headings = ['m/z (top)', 'm/z (bottom)', 'Difference (Da)', 'Match type'];
     this.drawer = h('aside', { id: 'mirror-drawer', class: 'mirror-drawer', 'aria-label': 'Mirror plot', hidden: true },
       h('div', { class: 'mirror-bar' },
@@ -233,6 +235,7 @@ export class MirrorDialog {
         h('div', { class: 'mirror-steps' }, this.steps, this.position)),
       this.summary, this.candidates, this.caveat, this.plot, this.facts,
       h('div', { class: 'toolbar' }, this.save, this.explore),
+      this.analogues.element,
       h('details', {},
         h('summary', {}, 'Matched peaks'),
         h('div', { class: 'table-scroll' },
@@ -262,6 +265,7 @@ export class MirrorDialog {
     this.current = null;
     this.scans = null;
     this.tabWatch.disconnect();
+    this.analogues.show(null);
     if (!this.isOpen) return;
     const focused = this.drawer.contains(document.activeElement);
     this.drawer.hidden = true;
@@ -368,6 +372,9 @@ export class MirrorDialog {
           formula: b.formula,
           analogue: metric.startsWith('modified-') && Math.abs(a.precursorMz - b.precursorMz) > 0.02,
         },
+        analogueQuery: b.smiles && a.precursorMz > 0 ? {
+          mz: a.precursorMz, charge, polarity, smiles: b.smiles, adduct: b.adduct, inchikey: b.inchikey, name: b.label,
+        } : null,
         charged: charge > 1,
         titles: [
           `Query: scan ${a.label}, ${a.rt.toFixed(2)} min, ${precursorText(a)}`,
@@ -430,6 +437,7 @@ export class MirrorDialog {
     this.showCandidates();
     this.caveat.textContent = this.remarks(pair, view, shifted).join(' ');
     this.draw();
+    this.analogues.show(view.analogueQuery ?? null);
     this.explore.replaceChildren(...(view.explore ?? view.spectra).map(({ acquisition }, k) => {
       const show = h('button', { type: 'button', class: 'small' }, `${k ? 'Bottom' : 'Top'} scan in Explore`);
       show.addEventListener('click', () => bus.emit('show-spectrum', acquisition));

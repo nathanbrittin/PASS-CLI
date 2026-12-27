@@ -270,9 +270,10 @@ export function setupTabs(list, onSelect) {
   return select;
 }
 
-/** Ask before a costly action. The confirming click is a fresh user gesture. */
-export function confirmAction(message) {
+/** Ask before a costly or irreversible action. The confirming click is a fresh user gesture. */
+export function confirmAction(message, title = 'Large file') {
   const dialog = $('#confirm-dialog');
+  $('#confirm-title').textContent = title;
   $('#confirm-text').textContent = message;
   dialog.returnValue = 'cancel';
   dialog.showModal();

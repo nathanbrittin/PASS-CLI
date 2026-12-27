@@ -931,6 +931,8 @@ const METHODS = {
       intensity: entries.intensity(libraryIndex),
       smiles: entries.smiles(libraryIndex),
       formula: entries.formula(libraryIndex),
+      adduct: entries.adduct(libraryIndex),
+      inchikey: entries.inchikey(libraryIndex),
     };
     return { value: pairValue(result, a, b) };
   },

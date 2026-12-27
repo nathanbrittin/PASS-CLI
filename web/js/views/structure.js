@@ -17,6 +17,24 @@ export function loadStructures() {
   return loading;
 }
 
+/**
+ * Similarity of other structures to `smiles`, 0 to 1: the Tanimoto coefficient of
+ * OpenChemLib's substructure fingerprints. 0 for a structure it cannot read.
+ */
+export function similarityTo(smiles) {
+  const { Molecule, SSSearcherWithIndex } = chemistry;
+  const searcher = new SSSearcherWithIndex();
+  const fingerprint = (text) => searcher.createIndex(Molecule.fromSmiles(text));
+  const reference = fingerprint(smiles);
+  return (other) => {
+    try {
+      return SSSearcherWithIndex.getSimilarityTanimoto(reference, fingerprint(other));
+    } catch {
+      return 0;
+    }
+  };
+}
+
 /** Colour of the bonds and carbon atoms in the depiction. */
 const BLACK = 'rgb(0,0,0)';
 

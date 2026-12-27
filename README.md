@@ -35,6 +35,10 @@ A desktop window is recommended. In small, narrow or zoomed windows the page scr
 
 Your own library is read in the browser and never uploaded. Preloaded public libraries are downloaded from the site itself, only when you choose one, and each hit shows its accession and licence. See [NOTICE.md](NOTICE.md).
 
+### Similar compounds in PubChem
+
+Under the mirror plot of a library match, PASS can look in PubChem for compounds that have the mass of the ion in your run and resemble the library compound, which helps to follow up an analogue. This is the only function that sends anything about a result to another service: the SMILES of the library compound and a mass range. It asks first and never runs on its own.
+
 ### Usage statistics
 
 The site can optionally count which features are used and what kinds of file load. It is off unless the person who deploys the site configures a collector **and** the visitor accepts; Global Privacy Control keeps it off. Only fixed categories are sent: load outcome, ranges for file size and spectrum counts, gzip, profile and polarity, instrument family, and the names of features used. No file names, file content, results, error messages or identifiers leave the browser. What is collected, and how to run the collector, is described in [collector/README.md](collector/README.md).

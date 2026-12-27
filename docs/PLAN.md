@@ -14,7 +14,8 @@ web/               static site: no framework, no bundler, no server code
 ```
 
 - **No upload.** Files are read locally; a Content-Security-Policy blocks
-  requests to any other origin.
+  requests to any other origin except PubChem, which gets a structure and a mass
+  range when the user starts that search and agrees.
 - **No special hosting.** Parallelism uses several plain Web Workers, so no
   `SharedArrayBuffer`, COOP/COEP headers or nightly Rust. GitHub Pages works.
 - **Bounded memory.** The file is parsed as a stream and each spectrum is cleaned

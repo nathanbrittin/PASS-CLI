@@ -60,13 +60,9 @@ jobs:
             writeFileSync(path, text.replace(from, () => to));
           }
 
-          // A second connect-src directive would be ignored by the browser.
-          if (readFileSync('web/index.html', 'utf8').includes('connect-src')) {
-            throw new Error('web/index.html already has a connect-src directive');
-          }
           substitute('web/js/config.js', "export const COLLECTOR_URL = '';",
             `export const COLLECTOR_URL = ${JSON.stringify(url.href)};`);
-          substitute('web/index.html', "default-src 'self';", `default-src 'self'; connect-src 'self' ${url.origin};`);
+          substitute('web/index.html', "connect-src 'self'", `connect-src 'self' ${url.origin}`);
           EOF
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

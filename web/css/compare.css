@@ -122,6 +122,16 @@ body.mirror-structure { --mirror-width: min(54rem, 50vw); }
 /* Drawn at the width of this box, one SVG unit to a pixel. */
 .pair-plot svg { display: block; width: 100%; height: auto; }
 
+/* PubChem search under the mirror plot of a library match */
+.analogue-form { display: flex; flex-wrap: wrap; align-items: end; gap: 0.5rem 0.75rem; margin: 0.4rem 0; }
+.analogue-form label { display: grid; gap: 0.15rem; font-size: 0.85rem; }
+.analogue-form input { width: 7rem; }
+.analogue-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); gap: 0.4rem; margin: 0.4rem 0; padding: 0; list-style: none; }
+.analogue-list li { display: flex; align-items: center; gap: 0.6rem; min-width: 0; padding: 0.35rem 0.5rem; border: 1px solid var(--border); border-radius: 0.5rem; }
+.analogue-list li > div { min-width: 0; overflow-wrap: anywhere; font-size: 0.9rem; }
+.analogue-list p { margin: 0.15rem 0 0; }
+.analogue-picture { flex: none; width: 7.5rem; height: 5rem; color: var(--fg); }
+
 @media (min-width: 70rem) {
   body.mirror-open { padding-right: var(--mirror-width); }
 }

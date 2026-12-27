@@ -1,6 +1,7 @@
 // Raw-data explorer: chromatogram, spectrum viewer, scan table,
 // extracted-ion chromatograms and fragment search. Everything shows the peaks as
 // they are in the file.
+import { ADDUCTS } from '../adducts.js';
 import { annotations, longLabel, shortLabel } from '../annotations.js';
 import { usage } from '../telemetry.js';
 import { ascending, MAX_SERIES, Plot, seriesSwatch } from './plot.js';
@@ -9,14 +10,6 @@ import {
   $, fileStem, formatCount, formatPolarity, formatPrecursor, h, saveCsv, saveSvg, setupTabs,
 } from './util.js';
 
-/** [name, m/z minus neutral monoisotopic mass, ion mode]; all singly charged. */
-const ADDUCTS = [
-  ['[M+H]+', 1.007276, 'positive'],
-  ['[M+Na]+', 22.989218, 'positive'],
-  ['[M+NH4]+', 18.033823, 'positive'],
-  ['[M\u2212H]\u2212', -1.007276, 'negative'],
-  ['[M+Cl]\u2212', 34.969402, 'negative'],
-];
 /** Rounding slack when comparing typed numbers with 32-bit values. */
 const SLACK = 5e-5;
 
