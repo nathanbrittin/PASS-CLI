@@ -1,6 +1,6 @@
 # Third-party data
 
-The PASS software is under the [MIT licence](LICENSE.md). The spectral libraries that the website offers for download are **not**: they are derived from the works below and keep their licences. Their authors do not endorse PASS. The GNPS community libraries are offered separately and are never merged with MassBank and MSnLib.
+The PASS software is under the [MIT licence](LICENSE.md). The spectral libraries that the website offers for download are **not**: they are derived from the works below and keep their licences. Their authors do not endorse PASS. Enveda-180 and the GNPS community libraries are offered separately and are never merged with MassBank and MSnLib.
 
 The libraries are not stored in this repository. `tools/build-libraries.mjs` builds them when the website is deployed, and writes `web/libraries/built/attribution.html`, which the website links to. That page names the authors, copyright holders and publications of every MassBank contributor whose records are included.
 
@@ -20,6 +20,10 @@ MassBank consortium and contributors, *MassBank data release 2026.11*, [doi:10.5
 
 Every MassBank record states its own licence. Only records under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) or [Data licence Germany, attribution 2.0 (dl-de/by-2-0)](https://www.govdata.de/dl-de/by-2-0) are included. Each entry of the built libraries carries its accession and licence.
 
+## Enveda-180
+
+Christoph A. Krettler, Tobias Kind, Erik DeBloois, Marie Killian, John Prince, James Taylor, Yojana Gadiya, Daniel Domingo-Fernández, August Allen, Viswa Colluru and David Healey, *Enveda-180: generation of a large open multimodal MS/MS and ion mobility spectral library for drug-like small molecules*, release of 2026-07-13, [doi:10.5281/zenodo.21346580](https://doi.org/10.5281/zenodo.21346580), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The filtered release is used.
+
 ## GNPS community libraries
 
 Spectra that the community deposited at [GNPS](https://library.gnps2.org/). [GNPS states](https://ccms-ucsd.github.io/GNPSDocumentation/browselibraries/) that reference spectra contributed directly to GNPS are under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) by default. Imported, propagated, synthesis and aggregated libraries, the NIST match set and the MSnLib copies are not included; `tools/build-libraries.mjs` lists the libraries that are.
@@ -28,4 +32,4 @@ GNPS publishes no versions, so each build holds a snapshot; its download date an
 
 ## Changes made
 
-Only MS2 records are kept, and from MassBank only those of electrospray-type instruments that are not deprecated. Each peak list is reduced to the peaks of at least 1% of the base peak, at most the 100 most intense, with m/z rounded to 4 decimals and intensity scaled to 1–999. Metadata is reduced to name, precursor m/z, ion mode, adduct, formula, SMILES, InChIKey, collision energy, accession and licence. MSnLib is reduced to one spectrum per compound, adduct and ion mode; GNPS records are not deduplicated.
+Only MS2 records are kept, and from MassBank only those of electrospray-type instruments that are not deprecated. Each peak list is reduced to the peaks of at least 1% of the base peak, at most the 100 most intense, with m/z rounded to 4 decimals and intensity scaled to 1–999. Metadata is reduced to name, precursor m/z, ion mode, adduct, formula, SMILES, InChIKey, collision energy, accession and licence. MSnLib and Enveda-180 are reduced to one spectrum per compound, adduct and ion mode, and Enveda-180 to common ion forms without dimers; GNPS records are not deduplicated.

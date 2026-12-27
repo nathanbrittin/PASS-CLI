@@ -28,9 +28,9 @@ jobs:
           targets: wasm32-unknown-unknown
       - run: cargo install wasm-bindgen-cli --version 0.2.130 --locked
       - run: bash web/build.sh
-      # The preloaded spectral libraries, built into web/libraries from about
-      # 3 GB of downloads. A checksum mismatch in the pinned MassBank or MSnLib
-      # files fails the build; if GNPS cannot be read, the site is built without it.
+      # The preloaded spectral libraries, built into web/libraries from more than
+      # 3 GB of downloads. A checksum mismatch in a pinned file (MassBank, MSnLib,
+      # Enveda-180) fails the build; if GNPS cannot be read, the site is built without it.
       # The cache keeps one GNPS snapshot until the script changes; it is filled on
       # the default branch by libraries.yml, which release tags can read.
       - uses: actions/setup-node@v4

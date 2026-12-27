@@ -63,6 +63,52 @@
       }
     },
     {
+      "id": "enveda",
+      "name": "Enveda-180",
+      "scope": "synthetic drug-like compounds of a screening collection, measured on one timsTOF; not metabolites or natural products",
+      "version": "release of 2026-07-13",
+      "caveat": "made of synthetic screening compounds, so expect few matches in biological or environmental samples",
+      "sources": [
+        {
+          "name": "Enveda-180",
+          "version": "release of 2026-07-13",
+          "doi": "10.5281/zenodo.21346580",
+          "url": "https://zenodo.org/records/21346580",
+          "licences": [
+            "CC BY 4.0"
+          ]
+        }
+      ],
+      "modes": {
+        "positive": {
+          "file": "built/enveda-positive.mgf.gz",
+          "spectra": 172233,
+          "compounds": 162280,
+          "bytes": 36568576,
+          "sha256": "a1346d0e5db74bc7b0ab7fe828faa2953a1b3a36cc0c6c277664c6a12bc6be3a",
+          "sources": {
+            "Enveda-180": 172233
+          },
+          "licences": {
+            "CC BY 4.0": 172233
+          }
+        },
+        "negative": {
+          "file": "built/enveda-negative.mgf.gz",
+          "spectra": 73650,
+          "compounds": 69861,
+          "bytes": 11919261,
+          "sha256": "d4dd293a329b0d4bab8f6a3c549ea82837ad42ad5de0334f24c21c88a1f9ea6b",
+          "sources": {
+            "Enveda-180": 73650
+          },
+          "licences": {
+            "CC BY 4.0": 73650
+          }
+        }
+      }
+    },
+    {
       "id": "gnps",
       "name": "GNPS community libraries",
       "scope": "community-deposited small molecules, natural products, drugs, pesticides and many lipids",

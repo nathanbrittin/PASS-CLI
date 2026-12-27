@@ -40,13 +40,15 @@
 <table>
 <thead><tr><th scope="col">Library</th><th scope="col">What it holds</th></tr></thead>
 <tbody>
-<tr><th scope="row">MassBank + MSnLib</th><td>Small molecules: metabolites, drugs, natural products; not peptides or lipids in general. From MassBank 2026.11 and MSnLib v7.</td></tr>
+<tr><th scope="row">MassBank + MSnLib</th><td>Small molecules: metabolites, drugs, natural products; not peptides or lipids in general. From MassBank 2026.11 and MSnLib v7. The one to start with.</td></tr>
+<tr><th scope="row">Enveda-180</th><td>About 184,000 synthetic, drug-like screening compounds, nearly all of them in neither of the other libraries, measured on one timsTOF instrument. For compound collections and medicinal chemistry; expect few matches in biological or environmental samples. Release of July 2026.</td></tr>
 <tr><th scope="row">GNPS community libraries</th><td>Community-deposited small molecules, natural products, drugs, pesticides and many lipids. An unversioned snapshot of variable quality, not curated by PASS. The app states whether entries lack an adduct.</td></tr>
 </tbody>
 </table>
 </div>
 
-<p>The GNPS library is offered separately and never merged with the other. A copy of the site can be built without it, or without any preloaded library; you can then still use your own file.</p>
+<p>The libraries are offered separately and never merged. A copy of the site can be built without the GNPS library, or without any preloaded library; you can then still use your own file.</p>
+<p>A modified metric compares your spectra with every entry of the library. With Enveda-180 that can take a minute or more.</p>
 <p>If at least 30% of the precursors with a known charge are 2+ or higher, PASS says that the run looks like peptide data and asks you to tick <strong>Use the small-molecule library anyway</strong>. The preloaded libraries would give wrong candidates for peptides.</p>
 
 <h3 id="own">Your own library</h3>
@@ -125,9 +127,10 @@
 <ul>
 <li>MSnLib v7: CC BY 4.0.</li>
 <li>MassBank 2026.11: only records under CC0 1.0, CC BY 4.0 or Data licence Germany, attribution 2.0 (dl-de/by-2-0).</li>
+<li>Enveda-180: CC BY 4.0.</li>
 <li>GNPS community libraries: CC0 1.0, which GNPS states is the default for spectra contributed directly to it.</li>
 </ul>
-<p>Only MS2 records are kept. Peak lists are reduced to peaks of at least 1% of the base peak, at most the 100 most intense, and the metadata is shortened. MSnLib is reduced to one spectrum per compound, adduct and ion mode. Each hit shows its accession and licence.</p>
+<p>Only MS2 records are kept. Peak lists are reduced to peaks of at least 1% of the base peak, at most the 100 most intense, and the metadata is shortened. MSnLib and Enveda-180 are reduced to one spectrum per compound, adduct and ion mode; Enveda-180 is also limited to common ion forms, without dimers. Each hit shows its accession and licence.</p>
 <p>The <a href="../libraries/built/attribution.html">attribution page</a> names the authors, copyright holders and publications. It is generated with the libraries, so it exists only on a copy of the site that includes them. See also <a href="about.html#third-party">third-party software and data</a>.</p>
 </main>
 </div>

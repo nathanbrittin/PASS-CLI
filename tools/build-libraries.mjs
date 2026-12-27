@@ -5,18 +5,19 @@
 //   node tools/build-libraries.mjs [--cache DIR] [--out DIR]
 //
 // --cache  where the downloads are kept (default target/library-cache): the
-//          MassBank zip at its top, the MSnLib files in msnlib/ and the GNPS
-//          libraries in gnps2/. A file that is there already is not downloaded.
+//          MassBank zip and Enveda-180 at its top, the MSnLib files in msnlib/ and
+//          the GNPS libraries in gnps2/. A file that is there already is not downloaded.
 // --out    the site directory written to (default web/libraries): catalog.json,
 //          and built/ with the gzipped MGF files and attribution.html.
 //
-// There are two libraries, never merged, each one file per ion mode:
+// There are three libraries, never merged, each one file per ion mode:
 //   MassBank + MSnLib  pinned releases; a checksum mismatch fails the build.
+//   Enveda-180         a pinned release, likewise.
 //   GNPS community     not versioned; the download date and checksums are
 //                      recorded. If a source cannot be fetched or read, the site
 //                      is built without this library.
 //
-// About 3 GB is downloaded. Records are filtered by licence and their peak
+// More than 3 GB is downloaded. Records are filtered by licence and their peak
 // lists trimmed; NOTICE.md states the terms.
 import { createHash } from 'node:crypto';
 import {
@@ -29,7 +30,7 @@ import { pipeline } from 'node:stream/promises';
 import { StringDecoder } from 'node:string_decoder';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { gzipSync, inflateRawSync } from 'node:zlib';
+import { createGunzip, gzipSync, inflateRawSync } from 'node:zlib';
 
 const MASSBANK = {
   name: 'MassBank',
@@ -78,6 +79,28 @@ const LICENCES = {
 };
 const MSNLIB_LICENCE = LICENCES['CC BY'].id;
 
+const ENVEDA = {
+  name: 'Enveda-180',
+  title: 'Enveda-180: generation of a large open multimodal MS/MS and ion mobility spectral library for drug-like small molecules',
+  authors: 'Christoph A. Krettler, Tobias Kind, Erik DeBloois, Marie Killian, John Prince, James Taylor, Yojana Gadiya, '
+    + 'Daniel Domingo-Fern\u00e1ndez, August Allen, Viswa Colluru and David Healey',
+  version: 'release of 2026-07-13',
+  doi: '10.5281/zenodo.21346580',
+  url: 'https://zenodo.org/records/21346580',
+  file: 'enveda-180-filtered.mgf.gz',
+  download: 'https://zenodo.org/api/records/21346580/files/enveda-180-filtered.mgf.gz/content',
+  sha256: '04036a4c735c9cb2605623e14c77afc108059559f24299e279a64c5b0dedba34',
+  /** Dimers and forms that are only inferred from a mass difference are left out. */
+  adducts: ['[M+H]+', '[M+Na]+', '[M+NH4]+', '[M-H2O+H]+', '[M-H]-', '[M+FA-H]-', '[M+Cl]-'],
+  /**
+   * Collision energies from most to least wanted. Against the MassBank and MSnLib
+   * spectra of 1,855 shared compounds, [M+H]+, cosine reached 0.7 with 6 peaks for
+   * 83% with the merged spectra, 72% at 40 eV, 40% at 20 eV and 26% at 60 eV.
+   */
+  energies: ['20,40,60', '20,40', '40,60', '20,60', '40', '20', '60'],
+};
+const ENVEDA_LICENCE = LICENCES['CC BY'].id;
+
 /**
  * GNPS libraries of spectra that the community deposited at GNPS itself (type
  * "GNPS" of the former library list). Imports from other collections, propagated,
@@ -119,7 +142,7 @@ const ION_MODES = ['positive', 'negative'];
 const DOWNLOAD_TIMEOUT_MS = 60 * 60 * 1000;
 const DOWNLOAD_ATTEMPTS = 5;
 /** Zenodo answers 403 to requests that do not say who they are. */
-const HEADERS = { 'user-agent': 'PASS-library-build (+https://github.com/nathanbrittin/PASS-CLI)' };
+const HEADERS = { 'user-agent': 'PASS-library-build (Pairwise Analyzer for Spectral Similarity)' };
 const CHANGES = 'Only MS2 records are kept, and only under the licences named here. Each peak list is reduced to the '
   + `peaks of at least ${100 * MIN_RELATIVE}% of the base peak, at most the ${MAX_PEAKS} most intense, with m/z rounded `
   + 'to 4 decimals and intensity scaled to 1\u2013999. Metadata is reduced to name, precursor m/z, ion mode, adduct, '
@@ -471,6 +494,55 @@ async function downloadRetrying(url, path, check, attempt = 1) {
   }
 }
 
+// ---- Enveda-180 ----------------------------------------------------------
+
+/** The pinned library Enveda-180: one spectrum per compound, adduct and ion mode. */
+async function buildEnveda(cache) {
+  const packed = join(cache, ENVEDA.file);
+  await fetchPinned(ENVEDA.download, packed, ENVEDA.sha256);
+  // Unpacked only while it is read: it is several times larger.
+  const path = join(cache, `${ENVEDA.file}.unpacked`);
+  const best = new Map();
+  try {
+    await pipeline(createReadStream(packed), createGunzip(), createWriteStream(path));
+    for (const { fields, peakLines } of mgfBlocks(path)) {
+      const mode = fields.IONMODE?.split(' ').at(-1).toLowerCase();
+      const precursor = parseFloat(fields.PEPMASS);
+      if (!ENVEDA.adducts.includes(fields.ADDUCT) || !ION_MODES.includes(mode) || !(precursor > 0) || !fields.INCHIKEY) continue;
+      // Negative spectra give the energies with a sign.
+      const energies = fields.COLLISION_ENERGIES.split(',').map((value) => Math.abs(Number(value))).sort((a, b) => a - b).join(',');
+      const at = ENVEDA.energies.indexOf(energies);
+      const rank = at < 0 ? ENVEDA.energies.length : at;
+      // Ion mobility can separate several species of one ion.
+      const height = Number(fields.PRECURSOR_INTENSITY) || 0;
+      const key = `${fields.INCHIKEY}|${fields.ADDUCT}|${mode}`;
+      const held = best.get(key);
+      if (held && (held.rank < rank || (held.rank === rank && held.height >= height))) continue;
+      const peaks = peaksOf(peakLines);
+      if (!peaks) continue;
+      best.set(copy(key), {
+        rank,
+        height,
+        mode,
+        inchikey: copy(fields.INCHIKEY),
+        entry: mgfEntry([
+          ['NAME', fields.IUPAC_NAME || fields.INCHIKEY], ['PEPMASS', precursor],
+          ['IONMODE', mode === 'positive' ? 'Positive' : 'Negative'], ['ADDUCT', fields.ADDUCT],
+          ['FORMULA', fields.FORMULA], ['SMILES', fields.SMILES], ['INCHIKEY', fields.INCHIKEY],
+          ['COLLISION_ENERGY', `${energies} eV`], ['SPECTRUMID', fields.TITLE], ['LICENSE', ENVEDA_LICENCE],
+        ], peaks),
+      });
+    }
+  } finally {
+    rmSync(path, { force: true });
+  }
+  console.log(`Read ${packed}`);
+  const libraries = collectors();
+  for (const { mode, inchikey, entry } of best.values()) libraries[mode].add(ENVEDA.name, ENVEDA_LICENCE, inchikey, entry);
+  for (const mode of ION_MODES) if (!libraries[mode].entries.length) throw new Error(`No usable ${mode} records in ${ENVEDA.name}.`);
+  return libraries;
+}
+
 // ---- GNPS ----------------------------------------------------------------
 
 /** The unpinned library of GNPS community deposits. Throws if any of its sources cannot be used. */
@@ -614,6 +686,8 @@ function attributionPage(contributors, gnps) {
 <p>Licences: ${licenceLinks}. Each record states its own.</p>
 <h2>${MSNLIB.name} ${MSNLIB.version}</h2>
 <p>MSnLib mass spectral libraries, Corinna Brungs, Robin Schmid and Tom\u00e1\u0161 Pluskal, ${link(MSNLIB.url, `doi:${MSNLIB.doi}`)}, ${link(LICENCES['CC BY'].url, MSNLIB_LICENCE)}. Publication: ${link('https://doi.org/10.1038/s41592-025-02813-0', 'Nature Methods 22, 2028\u20132031 (2025)')}.</p>
+<h2>${ENVEDA.name}</h2>
+<p>${ENVEDA.title}, ${ENVEDA.authors}, ${link(ENVEDA.url, `doi:${ENVEDA.doi}`)}, ${link(LICENCES['CC BY'].url, ENVEDA_LICENCE)}. The filtered release is used. Dimers and less common ion forms are left out, and one spectrum is kept per compound, ion form and ion mode: the one merged from the most collision energies, else that of 40, 20 or 60 eV.</p>
 <h2>${MASSBANK.name} ${MASSBANK.version}</h2>
 <p>MassBank data release ${MASSBANK.version}, the MassBank consortium and its contributors, ${link(MASSBANK.url, `doi:${MASSBANK.doi}`)}. Each record is shown at massbank.eu under its accession. The contributors of the records used here:</p>
 ${sections}${gnps ? gnpsSection(gnps) : ''}
@@ -646,6 +720,16 @@ async function main() {
       modes: writeModes(out, '', reference.libraries),
     }],
   };
+
+  catalog.libraries.push({
+    id: 'enveda',
+    name: ENVEDA.name,
+    scope: 'synthetic drug-like compounds of a screening collection, measured on one timsTOF; not metabolites or natural products',
+    version: ENVEDA.version,
+    caveat: 'made of synthetic screening compounds, so expect few matches in biological or environmental samples',
+    sources: [{ name: ENVEDA.name, version: ENVEDA.version, doi: ENVEDA.doi, url: ENVEDA.url, licences: [ENVEDA_LICENCE] }],
+    modes: writeModes(out, 'enveda-', await buildEnveda(cache)),
+  });
 
   let gnps = null;
   try {
