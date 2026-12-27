@@ -3,12 +3,15 @@
 // evidence for it and the scientist's verdict. A candidate is never an
 // identification.
 import { annotations, compoundKey, longLabel, shortLabel } from '../annotations.js';
+import { assigned } from '../assigned.js';
 import { bus } from '../bus.js';
 import { featureKey, review } from '../review.js';
 import { usage } from '../telemetry.js';
+import { structureItem } from './analogues.js';
 import { ascending, Plot } from './plot.js';
 import { printRunReport } from './report.js';
 import { CandidateList } from './candidates.js';
+import { loadStructures } from './structure.js';
 import { VirtualTable } from './table.js';
 import {
   clamp, csvText, fileStem, formatCount, formatPolarity, h, saveCsv,
@@ -71,6 +74,10 @@ const COLUMNS = [
     value: (row) => (row.annotation?.ppm === null || !row.annotation ? null : Math.abs(row.annotation.ppm)),
   },
   { title: 'Alternatives', width: 22, down: true, text: alternativesText, value: (row) => row.annotation && row.annotation.alternatives + row.others.length },
+  {
+    title: 'Possible structures', width: 26, down: true,
+    text: (row) => row.structures.map(({ name }) => name).join('; '), value: (row) => row.structures.length || null,
+  },
   { title: 'Adduct', width: 12, text: (row) => row.annotation?.adduct ?? '', value: (row) => row.annotation?.adduct },
   { title: 'Formula', width: 14, text: (row) => row.annotation?.formula ?? '', value: (row) => row.annotation?.formula },
   { title: 'MS2 scans', width: 13, down: true, text: (row) => String(row.feature.scans.length), value: (row) => row.feature.scans.length },
@@ -122,10 +129,12 @@ export class FeaturesView {
     this.clear();
     annotations.subscribe(() => this.rebuild());
     review.subscribe(() => this.marksChanged());
+    assigned.subscribe(() => this.structuresChanged());
   }
 
   build() {
-    this.show = h('select', {}, option('all', 'All features'), option('annotated', 'With a candidate'));
+    this.show = h('select', {}, option('all', 'All features'), option('annotated', 'With a candidate'),
+      option('structured', 'With possible structures'));
     this.status = h('select', {}, option('', 'Any'), option('unreviewed', 'Not reviewed'), option('accepted', 'Accepted'),
       option('rejected', 'Rejected'), option('noted', 'With a note'));
     this.minFold = h('input', { type: 'number', min: '0', step: 'any', inputmode: 'decimal' });
@@ -196,6 +205,8 @@ export class FeaturesView {
     this.best = button('Open best MS2', () => bus.emit('show-spectrum', this.current.feature.bestScan));
     this.xicButton = button('XIC in Explore', () => bus.emit('show-xic', this.current.feature.precursorMz));
     this.candidates = new CandidateList({ mirror: this.mirror });
+    this.structuresHint = h('p', { class: 'help' }, 'Possible structures you chose from PubChem. Their mass fits; they were not compared with the spectrum.');
+    this.structures = h('ol', { class: 'analogue-list' });
 
     this.accept = button('Accept', () => this.toggleStatus('accepted'), { 'aria-pressed': 'false' });
     this.reject = button('Reject', () => this.toggleStatus('rejected'), { 'aria-pressed': 'false' });
@@ -233,6 +244,8 @@ export class FeaturesView {
       field('features-note', 'Note', this.note),
       this.candidatesHint,
       this.candidates.element,
+      this.structuresHint,
+      this.structures,
       h('div', { class: 'button-group features-open' }, this.best, this.xicButton),
       canvas,
       this.readout,
@@ -317,7 +330,9 @@ export class FeaturesView {
     }
     if (annotation) names.delete(compoundKey(annotation));
     /** `others`: candidates of other scans that are a different compound. */
-    return { feature, key: featureKey(feature), annotation, scan, others: [...names.values()] };
+    return {
+      feature, key: featureKey(feature), annotation, scan, others: [...names.values()], structures: assigned.of(feature.scans),
+    };
   }
 
   /** The candidates of all MS2 scans of a feature: each compound once, at its best, the row's own first. */
@@ -357,6 +372,7 @@ export class FeaturesView {
   matches(row, filter) {
     const { feature, annotation } = row;
     if (filter.annotated && !annotation) return false;
+    if (filter.structured && !row.structures.length) return false;
     const mark = review.get(row.key);
     if (filter.status === 'unreviewed' && mark.status) return false;
     if (filter.status === 'noted' && !mark.note) return false;
@@ -366,13 +382,14 @@ export class FeaturesView {
     if (feature.scans.some((index) => String(this.scans.scan[index]) === filter.text)) return true;
     return [
       annotation?.name, ...row.others, annotation?.formula, annotation?.inchikey, annotation?.adduct,
-      annotation?.accession, feature.precursorMz.toFixed(4), mark.note,
+      annotation?.accession, feature.precursorMz.toFixed(4), mark.note, ...row.structures.map(({ name }) => name),
     ].some((value) => value?.toLowerCase().includes(filter.text));
   }
 
   filter() {
     return {
       annotated: this.show.value === 'annotated',
+      structured: this.show.value === 'structured',
       status: this.status.value,
       fold: this.minFold.disabled ? 0 : Number(this.minFold.value) || 0,
       text: this.text.value.trim().toLowerCase(),
@@ -438,18 +455,21 @@ export class FeaturesView {
     let analogues = 0;
     let accepted = 0;
     let rejected = 0;
+    let structured = 0;
     for (const row of this.rows) {
       if (row.annotation) annotated++;
       if (row.annotation?.analog) analogues++;
       const { status } = review.get(row.key);
       if (status === 'accepted') accepted++;
       if (status === 'rejected') rejected++;
+      if (row.structures.length) structured++;
     }
     const parts = [
       `${formatCount(this.rows.length)} features`,
       `${formatCount(annotated)} with a candidate${analogues ? ` (${formatCount(analogues)} of them analogues)` : ''}`,
       `${formatCount(compounds.length)} distinct candidate compounds`,
     ];
+    if (structured) parts.push(`${formatCount(structured)} with possible structures`);
     if (accepted || rejected) parts.push(`${formatCount(accepted)} accepted, ${formatCount(rejected)} rejected`);
     return { annotated, text: parts.join(' \u00b7 ') };
   }
@@ -563,7 +583,30 @@ export class FeaturesView {
       items.push(h('li', {}, `and ${formatCount(feature.scans.length - LISTED_SCANS)} more`));
     }
     this.scanList.replaceChildren(...items);
+    this.fillStructures();
     this.updateReview();
+  }
+
+  /** The possible structures of the feature, each to be taken off again. */
+  async fillStructures() {
+    const { current } = this;
+    this.structuresHint.hidden = !current?.structures.length;
+    if (current?.structures.length) await loadStructures();
+    if (current !== this.current) return;
+    this.structures.replaceChildren(...(current?.structures ?? []).map((structure) => {
+      const { cid, name, formula, adduct, ppm, similarity, basis } = structure;
+      return structureItem(structure,
+        [formula, adduct, `${ppm.toFixed(1)} ppm`, `similarity ${similarity.toFixed(2)} to ${basis}`],
+        button('Remove', () => assigned.remove(current.feature.scans, cid), { 'aria-label': `Remove ${name}` }));
+    }));
+  }
+
+  /** Structures were chosen or removed. The candidate list stays as it is: the mirror plot steps through it. */
+  structuresChanged() {
+    if (!this.features) return;
+    for (const row of this.rows) row.structures = assigned.of(row.feature.scans);
+    this.refresh();
+    if (this.current) this.fillStructures();
   }
 
   updateReview() {
@@ -648,11 +691,11 @@ export class FeaturesView {
     const header = 'feature,review,note,precursor_mz,charge,polarity,rt_apex_min,ms1_apex_intensity,blank_intensity,'
       + 'fold_change_over_blank,ms2_scan_count,best_ms2_scan,ms2_scans,match_type,candidate_name,candidate_scan,score,'
       + 'reverse_score,matched,ppm_error,delta_mz,close_alternatives,adduct,formula,inchikey,accession,library,metric,'
-      + 'other_candidates';
+      + 'other_candidates,possible_structures,possible_structure_cids,possible_structure_smiles';
     const { rows, scans, dataset } = this;
     try {
       await saveCsv(`${fileStem(dataset.fileName)}_features.csv`, header, rows.length, (i) => {
-        const { feature, key, annotation: a, scan, others } = rows[i];
+        const { feature, key, annotation: a, scan, others, structures } = rows[i];
         const mark = review.get(key);
         const fold = feature.foldChange === Infinity ? 'inf' : feature.foldChange?.toPrecision(5) ?? '';
         return [
@@ -664,7 +707,8 @@ export class FeaturesView {
           a?.score.toFixed(4) ?? '', a?.reverseScore?.toFixed(4) ?? '', a?.matched ?? '', a?.ppm?.toFixed(2) ?? '',
           a?.delta?.toFixed(4) ?? '', a?.alternatives ?? '', csvText(a?.adduct ?? ''), csvText(a?.formula ?? ''),
           csvText(a?.inchikey ?? ''), csvText(a?.accession ?? ''), csvText(a?.library ?? ''), a?.metric ?? '',
-          csvText(others.join('; ')),
+          csvText(others.join('; ')), csvText(structures.map(({ name }) => name).join('; ')),
+          structures.map(({ cid }) => cid).join(' '), csvText(structures.map(({ smiles }) => smiles).join(' ')),
         ].join(',');
       });
     } catch (error) {

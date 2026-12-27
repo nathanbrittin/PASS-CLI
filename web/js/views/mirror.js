@@ -375,7 +375,8 @@ export class MirrorDialog {
           analogue: annotation.analog && annotation.delta !== null,
         },
         analogueQuery: b.smiles && a.precursorMz > 0 ? {
-          mz: a.precursorMz, charge, polarity, smiles: b.smiles, adduct: b.adduct, inchikey: b.inchikey, name: b.label,
+          scan: queryIndex, label: a.label, mz: a.precursorMz, charge, polarity,
+          smiles: b.smiles, adduct: b.adduct, inchikey: b.inchikey, name: b.label,
         } : null,
         charged: charge > 1,
         titles: [

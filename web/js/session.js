@@ -1,6 +1,7 @@
 // A session file: what was decided about one run, so that the work can be taken
 // up again after the same file is opened. It never holds spectra.
 import { annotations } from './annotations.js';
+import { assigned } from './assigned.js';
 import { review } from './review.js';
 
 const FORMAT = 'pass-session';
@@ -31,6 +32,7 @@ export function createSession({ dataset, params, file, blank }, thresholds, libr
     library,
     annotations: candidates,
     review: review.entries(),
+    structures: assigned.entries(),
   };
   return `${JSON.stringify(session, null, 2)}\n`;
 }
@@ -55,6 +57,18 @@ const annotationOf = (a) => ({
   inchikey: text(a.inchikey),
   formula: text(a.formula),
   accession: text(a.accession),
+});
+
+const structureOf = (s) => ({
+  cid: s.cid,
+  name: text(s.name) || `CID ${s.cid}`,
+  formula: text(s.formula),
+  smiles: text(s.smiles),
+  inchikey: text(s.inchikey),
+  adduct: text(s.adduct),
+  ppm: number(s.ppm),
+  similarity: number(s.similarity),
+  basis: text(s.basis),
 });
 
 /**
@@ -112,6 +126,10 @@ export function parseSession(source) {
     review: pairs(data.review)
       .filter(([key, mark]) => typeof key === 'string' && STATUSES.includes(mark.status))
       .map(([key, mark]) => [key, { status: mark.status, note: text(mark.note) }]),
+    // Absent in older sessions.
+    structures: pairs(data.structures)
+      .filter(([scan, { cid }]) => Number.isInteger(scan) && scan >= 0 && Number.isInteger(cid) && cid > 0)
+      .map(([scan, structure]) => [scan, structureOf(structure)]),
   };
 }
 
@@ -124,8 +142,9 @@ export function mismatches({ file }, { dataset, file: loaded }) {
   return found;
 }
 
-/** Put the session's candidates and review marks on the loaded run. */
+/** Put the session's candidates, review marks and possible structures on the loaded run. */
 export function applySession(session) {
   annotations.set(new Map(session.annotations));
   review.replace(session.review);
+  assigned.replace(session.structures);
 }

@@ -3,6 +3,7 @@ import { annotations } from './annotations.js';
 import { bus } from './bus.js';
 import { createExample } from './demo.js';
 import { Engine } from './engine.js';
+import { assigned } from './assigned.js';
 import { review } from './review.js';
 import { applySession, createSession, mismatches, parseSession } from './session.js';
 import { usage } from './telemetry.js';
@@ -373,8 +374,11 @@ async function load(file, blank) {
   features.clear();
   preview.setData(null);
   previewScans = [];
-  // Review marks belong to one run; reading it again with other settings keeps them.
-  if (state.loaded && !sameFile(state.loaded.file, file)) review.clear();
+  // Marks and chosen structures belong to one run; reading it again with other settings keeps them.
+  if (state.loaded && !sameFile(state.loaded.file, file)) {
+    review.clear();
+    assigned.replace([]);
+  }
   if (state.trap) state.trap = settings.matches(MS2_PRESETS.trap) ? { file } : null;
   if (state.toleranceReset) {
     const { da, ppm } = params.ms2.tolerance;
@@ -453,9 +457,10 @@ async function resumeSession(force = false) {
   const blankNote = session.blank && session.blank !== loaded.blank?.name
     ? ` It was saved with the blank "${session.blank}": choose that file and read the run again for the same results.`
     : '';
-  const marks = session.review.length;
-  showSessionNote(`Session restored: ${formatCount(session.annotations.length)} library candidates and `
-    + `${formatCount(marks)} review mark${marks === 1 ? '' : 's'}. The library itself is not part of a session.${blankNote}`, { done: !blankNote });
+  const counted = (n, what) => `${formatCount(n)} ${what}${n === 1 ? '' : 's'}`;
+  const restored = [counted(session.annotations.length, 'library candidate'), counted(session.review.length, 'review mark')];
+  if (session.structures.length) restored.push(counted(session.structures.length, 'possible structure'));
+  showSessionNote(`Session restored: ${restored.join(', ')}. The library itself is not part of a session.${blankNote}`, { done: !blankNote });
 }
 
 async function openSession(file) {
