@@ -1,10 +1,11 @@
 // Mirror plot of two spectra with their matched peaks, in a drawer docked beside
 // the views so that the heatmap, network and lists stay usable.
+import { ADDUCTS, findAdduct } from '../adducts.js';
 import { annotations, longLabel, shortLabel } from '../annotations.js';
 import { bus } from '../bus.js';
 import { usage } from '../telemetry.js';
 import { AnaloguePanel } from './analogues.js';
-import { drawStructure, loadStructures } from './structure.js';
+import { drawStructure, loadStructures, siteOn } from './structure.js';
 import { candidateOf, candidateText, loadRepeats } from './toppairs.js';
 import {
   clamp, formatCount, formatPrecursor, h, matchedPeaks, metricLabel, niceStep, onThemeChange, PRINT, saveBlob, svg, theme,
@@ -22,6 +23,11 @@ const LEGEND = 300;
 /** Height of a structure under the plot. */
 const BELOW = 190;
 const FONT = 'system-ui, sans-serif';
+/** Ions whose fragments modsite.js can explain, with their polarity. */
+const SITE_IONS = new Map([['[M+H]+', 1], ['[M\u2212H]\u2212', -1]]);
+/** What a singly charged isotope peak is heavier by: 13C, 81Br, 37Cl, 13C2. */
+const ISOTOPES = [1.00335, 1.99795, 1.99705, 2.00671];
+const isIsotope = (delta) => ISOTOPES.some((shift) => Math.abs(delta - shift) < 0.005);
 
 let ruler = null;
 
@@ -41,7 +47,7 @@ function fit(content, width) {
  * `titles` names the top and bottom spectrum. `shifts` tells whether the metric
  * can match shifted peaks. `drawCaption` is off on screen, where the drawer
  * shows the caption as text; `note` is a line under it. `structure` is the
- * `{smiles, formula}` of the bottom spectrum's compound, or nothing.
+ * `{smiles, formula, site}` of the bottom spectrum's compound, or nothing.
  */
 function mirrorSvg(pair, level, titles, caption, pal, {
   shifts, structure, dark = false, width = WIDTH, height = HEIGHT, drawCaption = true, note = '',
@@ -169,17 +175,18 @@ function mirrorSvg(pair, level, titles, caption, pal, {
   draw(a, 'a', 1);
   draw(b, 'b', -1);
   if (structure?.smiles) {
+    const { site, formula } = structure;
     const place = side
       ? { x: LEFT + full + 12, y: middle + 4, width: side - 12, height: axis - middle - 24 }
-      : { x: LEFT, y: height + 4, width: width - LEFT - RIGHT, height: BELOW - 24 };
+      : { x: LEFT, y: height + 4, width: width - LEFT - RIGHT, height: BELOW - (site ? 37 : 24) };
     const drawing = drawStructure(structure.smiles, {
-      ...place, color: pal.fg, dark, label: `Structure of the library compound ${structure.formula}`,
+      ...place, color: pal.fg, dark, label: `Structure of the library compound ${formula}`, shade: site, shadeColor: pal.shifted,
     });
-    const caption = drawing ? structure.formula : 'The structure cannot be drawn.';
     if (drawing) root.append(drawing);
-    root.append(text(place.x + place.width / 2, place.y + place.height + 14, caption, {
+    const lines = drawing ? [formula, ...(site ? ['shaded: probable place of the difference'] : [])] : ['The structure cannot be drawn.'];
+    lines.forEach((line, k) => root.append(text(place.x + place.width / 2, place.y + place.height + 14 + 13 * k, line, {
       'text-anchor': 'middle', fill: pal.muted, 'font-size': 11,
-    }));
+    })));
   }
   return root;
 }
@@ -355,7 +362,7 @@ export class MirrorDialog {
       ]);
       return { ...pair, charge: all.charge[queryIndex], polarity: all.polarity[queryIndex] };
     };
-    return this.request('Mirror plot: library candidate', nav, fetch, ({ a, b, charge, polarity }) => {
+    return this.request('Mirror plot: library candidate', nav, fetch, ({ a, b, matches, charge, polarity }) => {
       const facts = [['Query charge', chargeText(charge, polarity)]];
       if (a.precursorMz > 0 && b.precursorMz > 0) {
         const delta = a.precursorMz - b.precursorMz;
@@ -363,6 +370,11 @@ export class MirrorDialog {
       } else {
         facts.push(['\u0394 precursor m/z', 'unknown']);
       }
+      const analogue = annotation.analog && annotation.delta !== null;
+      const ion = SITE_IONS.get(findAdduct(ADDUCTS, b.adduct)?.[0]);
+      const isotope = analogue && charge < 2 && isIsotope(annotation.delta);
+      // The place of the difference can be asked for a singly charged analogue of a protonated or deprotonated compound.
+      const sited = Boolean(analogue && !isotope && b.smiles && ion && charge < 2);
       return {
         level: 2,
         metric,
@@ -372,7 +384,10 @@ export class MirrorDialog {
         structure: {
           smiles: b.smiles,
           formula: b.formula,
-          analogue: annotation.analog && annotation.delta !== null,
+          analogue,
+          isotope,
+          sited,
+          site: sited ? siteOn(b.smiles, matches.map((m) => ({ mz: b.mz[m.b], shifted: m.shifted })), ion, annotation.delta > 0) : null,
         },
         analogueQuery: b.smiles && a.precursorMz > 0 ? {
           scan: queryIndex, label: a.label, mz: a.precursorMz, charge, polarity,
@@ -474,6 +489,15 @@ export class MirrorDialog {
       if (!structure.smiles) remarks.push('The library gives no structure for this compound.');
       else if (structure.analogue) {
         remarks.push('The structure is that of the library compound. The ion in your run has another mass: it may be a related compound, or another adduct or a fragment of this one.');
+        const { site } = structure;
+        if (site) {
+          remarks.push(`Shaded: where the two probably differ, if they differ in one place, judged from ${formatCount(site.shifted)} shifted and `
+            + `${formatCount(site.unshifted)} unshifted fragments. In tests on known pairs the true place was in the shaded part in about 4 of 5.`);
+        } else if (structure.isotope) {
+          remarks.push('The mass difference is that of an isotope peak (13C, 37Cl or 81Br), so this may be the library compound itself.');
+        } else if (structure.sited) {
+          remarks.push('The matched fragments do not tell where the two differ.');
+        }
       }
     }
     return remarks;

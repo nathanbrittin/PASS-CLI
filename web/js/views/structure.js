@@ -1,5 +1,6 @@
 // Structural formulas from SMILES, drawn in this browser with OpenChemLib. The
 // library is large, so it is fetched from this site when first needed.
+import { modificationSite } from '../modsite.js';
 import { svg } from './util.js';
 
 let chemistry = null;
@@ -48,12 +49,23 @@ function readable(rgb, dark) {
   return `rgb(${linear.map((value) => Math.round(255 * shade(value) ** (1 / 2.2))).join(',')})`;
 }
 
+/** `modificationSite` of modsite.js for a SMILES; null also when it cannot be read. */
+export function siteOn(smiles, ...evidence) {
+  if (!chemistry) return null;
+  try {
+    return modificationSite(chemistry.Molecule.fromSmiles(smiles), ...evidence);
+  } catch {
+    return null;
+  }
+}
+
 /**
  * The structure of `smiles` as an SVG element of the given place and size, with
- * presentation attributes only so that it also works in a saved figure. Null
- * when it cannot be drawn.
+ * presentation attributes only so that it also works in a saved figure. `shade`
+ * is a `modificationSite`, whose region is marked in `shadeColor`. Null when it
+ * cannot be drawn.
  */
-export function drawStructure(smiles, { x, y, width, height, color, dark, label }) {
+export function drawStructure(smiles, { x, y, width, height, color, dark, label, shade = null, shadeColor }) {
   if (!chemistry || !smiles) return null;
   let markup;
   try {
@@ -76,6 +88,17 @@ export function drawStructure(smiles, { x, y, width, height, color, dark, label 
       if (value?.startsWith('rgb')) child.setAttribute(name, value === BLACK ? color : readable(value, dark));
     }
     root.append(document.importNode(child, true));
+  }
+  if (shade) {
+    const most = Math.max(...shade.atoms);
+    shade.region.forEach((inside, i) => {
+      const target = inside && source.querySelector(`[id="structure:Atom:${i}"]`);
+      if (!target) return;
+      root.prepend(svg('circle', {
+        cx: target.getAttribute('cx'), cy: target.getAttribute('cy'), r: 10,
+        fill: shadeColor, opacity: (0.15 + 0.4 * (shade.atoms[i] / most)).toFixed(2),
+      }));
+    });
   }
   return root;
 }

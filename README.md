@@ -35,9 +35,13 @@ A desktop window is recommended. In small, narrow or zoomed windows the page scr
 
 Your own library is read in the browser and never uploaded. Preloaded public libraries are downloaded from the site itself, only when you choose one, and each hit shows its accession and licence. See [NOTICE.md](NOTICE.md).
 
+### Where an analogue differs
+
+When a library match is an analogue, the mirror plot shades the part of the library structure where the two probably differ, judged from which fragments are shifted by the mass difference. It is a hint, tested on pairs of library compounds; the Methods section on the website gives the method and its accuracy.
+
 ### Similar compounds in PubChem
 
-Under the mirror plot of a library match, PASS can look in PubChem for compounds that have the mass of the ion in your run and resemble the library compound, which helps to follow up an analogue. This is the only function that sends anything about a result to another service: the SMILES of the library compound and a mass range. It asks first and never runs on its own.
+Under the mirror plot of a library match, PASS can look in PubChem for compounds that have the mass of the ion in your run and resemble the library compound, which helps to follow up an analogue. The ones you tick are kept as possible structures on the Features tab. This is the only function that sends anything about a result to another service: the SMILES of the library compound and a mass range. It asks first and never runs on its own.
 
 ### Usage statistics
 
