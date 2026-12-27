@@ -64,6 +64,8 @@ jobs:
             `export const COLLECTOR_URL = ${JSON.stringify(url.href)};`);
           substitute('web/index.html', "connect-src 'self'", `connect-src 'self' ${url.origin}`);
           EOF
+      # Last, because the folder name depends on the content of the files.
+      - run: node tools/version-assets.mjs web
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

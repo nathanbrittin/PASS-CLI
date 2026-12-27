@@ -126,7 +126,7 @@ bash web/build.sh
 python tools/serve.py     # http://localhost:8080, without caching
 ```
 
-`web/` is then a self-contained static site that needs no server code or special headers. `.github/workflows/pages.yml` publishes it to GitHub Pages on a version tag or a manual run; enable Pages with "GitHub Actions" as the source first.
+`web/` is then a self-contained static site that needs no server code or special headers. `.github/workflows/pages.yml` publishes it to GitHub Pages on a version tag or a manual run; enable Pages with "GitHub Actions" as the source first. Before publishing, it runs `tools/version-assets.mjs`, which moves the code into a folder named after its content, so that browsers never mix cached files of two releases. If you publish the site another way, run the script on a copy of `web/` as the last step.
 
 ## Development
 

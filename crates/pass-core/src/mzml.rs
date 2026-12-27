@@ -401,8 +401,8 @@ fn convert(index: u32, spectrum: MultiLayerSpectrum, traps: &[u32]) -> std::resu
     let fail = |reason: String| format!("spectrum {index} ({}): {reason}", description.id);
 
     let mut arrays = spectrum.arrays.unwrap_or_default();
-    let mut mz: Vec<f64> = decode(arrays.get_mut(&ArrayType::MZArray), |v| v).map_err(&fail)?;
-    let mut intensity: Vec<f32> = decode(arrays.get_mut(&ArrayType::IntensityArray), |v| v as f32).map_err(&fail)?;
+    let mut mz: Vec<f64> = decode(arrays.get_mut(&ArrayType::MZArray), |v| v).map_err(fail)?;
+    let mut intensity: Vec<f32> = decode(arrays.get_mut(&ArrayType::IntensityArray), |v| v as f32).map_err(fail)?;
     if mz.len() != intensity.len() {
         return Err(fail(format!(
             "{} m/z values but {} intensities",

@@ -27,6 +27,9 @@
 - The built-in example has compound families that plain cosine links and others that need modified cosine.
 - Command-line documentation moved to `docs/CLI.md`.
 
+### Fixed
+- After an update of the website, browsers could combine cached files of the old version with new ones. The code of each version now has its own address.
+
 ## 2.1.1
 
 - The optional usage-statistics question is now a dialog answered before using the site, instead of a card below everything else. Declining leaves every feature available.

@@ -13,7 +13,7 @@ import {
 export const LIBRARY_FILE = /\.(msp|mgf)$/i;
 
 /** Written by tools/build-libraries.mjs. */
-const LIBRARIES = new URL('../../libraries/', import.meta.url);
+const LIBRARIES = new URL('libraries/', document.baseURI);
 const ION_MODES = ['positive', 'negative'];
 /** Other compounds scoring within this of a spectrum's best are close alternatives. */
 const CLOSE = 0.02;

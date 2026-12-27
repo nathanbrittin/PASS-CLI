@@ -34,7 +34,7 @@ impl Feature {
     /// blank, None without a blank or when neither run shows the ion.
     pub fn fold_change(&self) -> Option<f32> {
         let blank = self.blank_intensity?;
-        (blank > 0.0 || self.apex_intensity > 0.0).then(|| self.apex_intensity / blank)
+        (blank > 0.0 || self.apex_intensity > 0.0).then_some(self.apex_intensity / blank)
     }
 }
 
