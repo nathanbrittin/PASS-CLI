@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Command line – PASS documentation</title>
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../css/docs.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="site-header">
+<a class="brand" href="./"><img src="../favicon.svg" alt="" width="32" height="32"><span><strong>PASS</strong> documentation</span></a>
+<a class="open-app" href="../">Open PASS</a>
+</header>
+<div class="layout">
+<nav class="docs-nav" aria-label="Documentation">
+<ul>
+<li><a href="index.html">Overview</a></li>
+<li><a href="website.html">Website</a></li>
+<li><a href="libraries.html">Libraries</a></li>
+<li><a href="cli.html" aria-current="page">Command line</a></li>
+<li><a href="methods.html">Methods</a></li>
+<li><a href="privacy.html">Privacy</a></li>
+<li><a href="about.html">About</a></li>
+</ul>
+</nav>
+<main id="main" tabindex="-1">
+<h1 id="top">Command line</h1>
+<p class="lede"><code>pass-cli</code> compares every spectrum of an mzML file with every other one and writes the results to files. It shares its calculations with the website.</p>
+<nav class="toc" aria-labelledby="contents">
+<h2 id="contents">On this page</h2>
+<ul>
+<li><a href="#install">Install</a></li>
+<li><a href="#run">Running it</a></li>
+<li><a href="#config">The configuration file</a></li>
+<li><a href="#params">Analysis parameters</a></li>
+<li><a href="#metrics">Metrics</a></li>
+<li><a href="#outputs">Outputs</a></li>
+<li><a href="#differences">Differences from the website</a></li>
+</ul>
+</nav>
+
+<h2 id="install">Install</h2>
+<p>Download the program for Windows, Linux or macOS (Intel or Apple Silicon) from <a href="https://github.com/nathanbrittin/PASS-CLI/releases">Releases</a> and unpack it. Or build it from the source with a Rust toolchain:</p>
+<pre><code>cargo build --release -p pass-cli</code></pre>
+<p>The program is then in <code>target/release/</code>. On Linux, building also needs the fontconfig and FreeType development packages and <code>pkg-config</code>.</p>
+
+<h2 id="run">Running it</h2>
+<pre><code>pass-cli                      # answer questions interactively
+pass-cli --config run.toml    # run without questions
+pass-cli --help               # all settings
+pass-cli --version            # show the version</code></pre>
+<p>Input is <code>.mzML</code> or <code>.mzML.gz</code>. Relative paths are resolved against the current directory, not against the folder of the configuration file.</p>
+<h3 id="interactive">Interactive use</h3>
+<p>PASS asks for the input, an optional blank, the output file, MS1 and MS2 metrics, the tolerance, intensity filters, precursor removal, background removal, the blank fold (with a blank), network files, heatmaps and, if either of the last two is chosen, the masking of promiscuous spectra. Press Enter to accept the value in brackets. It then shows the configuration and asks before it starts.</p>
+<p class="note">The interactive questions set one tolerance for both MS1 and MS2. For ion-trap MS2 with high-resolution MS1, use a configuration file.</p>
+<p>Every run writes <code>&lt;output base&gt;_config.toml</code>, which <code>--config</code> replays exactly.</p>
+
+<h2 id="config">The configuration file</h2>
+<p>A minimal <code>run.toml</code> needs only two lines:</p>
+<pre><code>input = 'sample.mzML'
+output = 'results.csv'</code></pre>
+<p>A typical one:</p>
+<pre><code>input = 'sample.mzML'
+output = 'results.csv'                 # csv, tsv or json
+ms1_metrics = ["cosine"]
+ms2_metrics = ["cosine", "modified-cosine"]
+network = true                         # edges CSV and GraphML
+
+[heatmap]
+format = 'png'                         # png, svg or jpeg</code></pre>
+<p>Unknown keys are rejected. Tables, such as <code>[heatmap]</code>, come after the plain keys.</p>
+
+<h3 id="top-level">Top-level keys</h3>
+<div class="table-scroll" role="region" aria-label="Top-level keys" tabindex="0">
+<table>
+<thead><tr><th scope="col">Key</th><th scope="col">Default</th><th scope="col">Meaning</th></tr></thead>
+<tbody>
+<tr><th scope="row"><code>input</code></th><td>required</td><td>The run to analyse.</td></tr>
+<tr><th scope="row"><code>output</code></th><td>required</td><td>Base name of every output. A <code>.csv</code>, <code>.tsv</code> or <code>.json</code> extension selects the matrix format; without one, the matrices are CSV. The folder must exist.</td></tr>
+<tr><th scope="row"><code>blank</code></th><td>none</td><td>A blank run to subtract from the MS1 spectra.</td></tr>
+<tr><th scope="row"><code>ms1_metrics</code></th><td><code>["cosine"]</code></td><td>Metrics for MS1. Modified metrics are not allowed here. <code>[]</code> computes none.</td></tr>
+<tr><th scope="row"><code>ms2_metrics</code></th><td><code>["cosine"]</code></td><td>Metrics for MS2.</td></tr>
+<tr><th scope="row"><code>network</code></th><td><code>false</code></td><td>Write network edges as CSV and GraphML.</td></tr>
+<tr><th scope="row"><code>mask_promiscuous</code></th><td>off</td><td>A fraction above 0 and up to 1. Spectra similar to at least this fraction of the others (score at or above the network minimum score) are hidden from heatmaps and networks. Matrices are not changed.</td></tr>
+<tr><th scope="row"><code>[heatmap]</code></th><td>absent</td><td>Without this table no heatmaps are written.</td></tr>
+<tr><th scope="row"><code>[params]</code></th><td>defaults</td><td>Preprocessing and network settings.</td></tr>
+</tbody>
+</table>
+</div>
+
+<h3 id="heatmap">The [heatmap] table</h3>
+<div class="table-scroll" role="region" aria-label="Keys of the heatmap table" tabindex="0">
+<table>
+<thead><tr><th scope="col">Key</th><th scope="col">Default</th><th scope="col">Meaning</th></tr></thead>
+<tbody>
+<tr><th scope="row"><code>path</code></th><td>the output base</td><td>Base name of the images; an image extension here sets the format.</td></tr>
+<tr><th scope="row"><code>format</code></th><td>from <code>path</code>, else <code>png</code></td><td><code>png</code>, <code>svg</code> or <code>jpeg</code> (<code>jpg</code>).</td></tr>
+<tr><th scope="row"><code>colormap</code></th><td><code>viridis</code></td><td>One of <code>viridis</code>, <code>inferno</code>, <code>magma</code>, <code>plasma</code>, <code>cividis</code>, <code>turbo</code>, <code>greys</code>, <code>blues</code>, <code>reds</code>, <code>greens</code>, <code>purples</code>, <code>oranges</code>, <code>darkblue</code>, <code>blackyellow</code>.</td></tr>
+<tr><th scope="row"><code>trace</code></th><td><code>bpi</code></td><td>Chromatogram along the axes: <code>bpi</code> or <code>tic</code>.</td></tr>
+<tr><th scope="row"><code>smoothing</code></th><td><code>false</code></td><td>Smooth the chromatogram with a 3-point moving average.</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2 id="params">Analysis parameters</h2>
+<h3 id="params-general">[params]</h3>
+<div class="table-scroll" role="region" aria-label="General parameters" tabindex="0">
+<table>
+<thead><tr><th scope="col">Key</th><th scope="col">Default</th><th scope="col">Meaning</th></tr></thead>
+<tbody>
+<tr><th scope="row"><code>centroid_profile</code></th><td><code>true</code></td><td>Centroid spectra that the file declares as profile data.</td></tr>
+<tr><th scope="row"><code>blank_fold</code></th><td><code>3.0</code></td><td>With a blank, keep an MS1 peak only if it is at least this many times the strongest matching blank peak.</td></tr>
+</tbody>
+</table>
+</div>
+
+<h3 id="params-level">[params.ms1] and [params.ms2]</h3>
+<p class="note">If you write either of these tables, give it completely: every key below that is marked "required", including the tolerance. A table with only some of them is rejected. An optional key that you leave out is off, so keep <code>top_n = 500</code> in <code>[params.ms1]</code> to keep the default. The simplest way is to copy the <code>_config.toml</code> of an earlier run and edit it.</p>
+<div class="table-scroll" role="region" aria-label="Parameters per MS level" tabindex="0">
+<table>
+<thead><tr><th scope="col">Key</th><th scope="col">Default MS1 / MS2</th><th scope="col">In the table</th><th scope="col">Meaning</th></tr></thead>
+<tbody>
+<tr><th scope="row"><code>tolerance</code></th><td>0.01 Da, 10 ppm</td><td>required</td><td>Table with <code>da</code> and <code>ppm</code>; the larger applies. Not both 0.</td></tr>
+<tr><th scope="row"><code>min_relative</code></th><td>0.001 / 0.01</td><td>required</td><td>Keep peaks at least this fraction of the base peak. From 0 to below 1.</td></tr>
+<tr><th scope="row"><code>min_intensity</code></th><td>0 / 0</td><td>required</td><td>Absolute intensity floor in the counts of the file.</td></tr>
+<tr><th scope="row"><code>precursor_removal</code></th><td><code>off</code> / <code>auto</code></td><td>required</td><td><code>auto</code>, <code>window</code> or <code>off</code>. Applies to spectra with a precursor, so to MS2.</td></tr>
+<tr><th scope="row"><code>precursor_window_da</code></th><td>1.6</td><td>required</td><td>Half-width of the precursor window in Da.</td></tr>
+<tr><th scope="row"><code>intensity_power</code></th><td>0.5</td><td>required</td><td>Intensity exponent of <code>cosine</code>; above 0.</td></tr>
+<tr><th scope="row"><code>mz_power</code></th><td>0</td><td>required</td><td>m/z exponent of <code>cosine</code>; 0 or more.</td></tr>
+<tr><th scope="row"><code>top_n</code></th><td>500 / off</td><td>optional</td><td>Keep only the N most intense peaks.</td></tr>
+<tr><th scope="row"><code>noise_factor</code></th><td>off</td><td>optional</td><td>Keep peaks at least this many times the lowest intensity in the scan.</td></tr>
+<tr><th scope="row"><code>background_fraction</code></th><td>off</td><td>optional</td><td>MS1 only: remove ions present in at least this fraction of spectra; needs at least 10 MS1 spectra.</td></tr>
+</tbody>
+</table>
+</div>
+
+<h3 id="ion-trap">Ion-trap MS2</h3>
+<p>The default MS2 tolerance (0.01 Da or 10 ppm) suits high-resolution fragment spectra. Ion-trap MS2 needs about 0.35 Da with 0 ppm:</p>
+<pre><code>[params.ms2]
+min_relative = 0.01
+min_intensity = 0.0
+precursor_removal = "auto"
+precursor_window_da = 1.6
+intensity_power = 0.5
+mz_power = 0.0
+
+[params.ms2.tolerance]
+da = 0.35
+ppm = 0.0</code></pre>
+<p><code>pass-cli</code> does not warn about an unsuitable tolerance.</p>
+
+<h3 id="params-network">[params.network]</h3>
+<p>Each key may be given on its own.</p>
+<div class="table-scroll" role="region" aria-label="Network parameters" tabindex="0">
+<table>
+<thead><tr><th scope="col">Key</th><th scope="col">Default</th><th scope="col">Meaning</th></tr></thead>
+<tbody>
+<tr><th scope="row"><code>min_score</code></th><td>0.7</td><td>An edge needs at least this score.</td></tr>
+<tr><th scope="row"><code>min_matched</code></th><td>6</td><td>An edge needs at least this many matched peaks.</td></tr>
+<tr><th scope="row"><code>top_k</code></th><td>10</td><td>Each spectrum must be among the K best of the other. At least 1.</td></tr>
+<tr><th scope="row"><code>max_component</code></th><td>100</td><td>Largest cluster; 0 is no limit.</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2 id="metrics">Metrics</h2>
+<div class="table-scroll" role="region" aria-label="Metric names" tabindex="0">
+<table>
+<thead><tr><th scope="col">Name</th><th scope="col">Meaning</th></tr></thead>
+<tbody>
+<tr><th scope="row"><code>cosine</code></th><td>Cosine of square-root intensities (exponents configurable).</td></tr>
+<tr><th scope="row"><code>weighted-cosine</code></th><td>Cosine with weights m/z² × √intensity (MassBank).</td></tr>
+<tr><th scope="row"><code>entropy</code></th><td>Weighted spectral entropy similarity.</td></tr>
+<tr><th scope="row"><code>bray-curtis</code></th><td>Shared fraction of the total intensity.</td></tr>
+<tr><th scope="row"><code>modified-</code> before any of these</th><td>MS2 only: also matches fragments shifted by the precursor m/z difference.</td></tr>
+</tbody>
+</table>
+</div>
+
+<p>The names <code>hellinger</code> and <code>bhattacharyya</code> are accepted for <code>cosine</code>. See <a href="methods.html#metrics">Methods</a>.</p>
+
+<h2 id="outputs">Outputs</h2>
+<p>With <code>output = 'results.csv'</code>, a run writes files like these. The spectrum table and the files of each metric are written for every level (MS1, MS2) that has spectra.</p>
+<div class="table-scroll" role="region" aria-label="Output files" tabindex="0">
+<table>
+<thead><tr><th scope="col">File</th><th scope="col">Content</th></tr></thead>
+<tbody>
+<tr><th scope="row"><code>results_config.toml</code></th><td>The full configuration, with absolute paths.</td></tr>
+<tr><th scope="row"><code>results_ms2_spectra.csv</code></th><td>One row per spectrum: <code>label, scan, rt_min, precursor_mz, charge, tic, bpi, peaks_raw, peaks_kept</code>.</td></tr>
+<tr><th scope="row"><code>results_ms2_cosine.csv</code></th><td>Score matrix of one metric, labelled by scan number (a repeated scan number gets a suffix such as <code>.2</code>). TSV has the same layout; JSON holds <code>scans</code> and <code>matrix</code>.</td></tr>
+<tr><th scope="row"><code>results_ms2_cosine_edges.csv</code></th><td>With <code>network = true</code>: <code>scan_a, scan_b, score, matched, precursor_mz_a, precursor_mz_b</code>.</td></tr>
+<tr><th scope="row"><code>results_ms2_cosine.graphml</code></th><td>With <code>network = true</code>: the network for graph software.</td></tr>
+<tr><th scope="row"><code>results_ms2_cosine.png</code></th><td>With <code>[heatmap]</code>: the heatmap with retention-time axes, colour bar and chromatogram.</td></tr>
+</tbody>
+</table>
+</div>
+
+<p>Large runs give large matrices: 16,000 spectra give a file of more than 1 GB. The matrix area of a heatmap is at most 800 × 800 pixels; with more spectra, each cell shows the highest score it covers. Warnings and progress are printed to the terminal. The exit status is 0 on success, 1 on failure and 2 for wrong arguments.</p>
+
+<h2 id="differences">Differences from the website</h2>
+<ul>
+<li><code>pass-cli</code> has no library search, elution map or feature table, and it does not merge repeat scans.</li>
+<li>Heatmaps and matrices do not apply a minimum number of matched peaks; the network does.</li>
+</ul>
+</main>
+</div>
+</body>
+</html>

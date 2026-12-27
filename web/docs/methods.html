@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Methods – PASS documentation</title>
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../css/docs.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="site-header">
+<a class="brand" href="./"><img src="../favicon.svg" alt="" width="32" height="32"><span><strong>PASS</strong> documentation</span></a>
+<a class="open-app" href="../">Open PASS</a>
+</header>
+<div class="layout">
+<nav class="docs-nav" aria-label="Documentation">
+<ul>
+<li><a href="index.html">Overview</a></li>
+<li><a href="website.html">Website</a></li>
+<li><a href="libraries.html">Libraries</a></li>
+<li><a href="cli.html">Command line</a></li>
+<li><a href="methods.html" aria-current="page">Methods</a></li>
+<li><a href="privacy.html">Privacy</a></li>
+<li><a href="about.html">About</a></li>
+</ul>
+</nav>
+<main id="main" tabindex="-1">
+<h1 id="top">Methods</h1>
+<p class="lede">What PASS calculates. The preprocessing and the metrics are shared by the website and <code>pass-cli</code>; the later sections say where something applies to the website only.</p>
+<nav class="toc" aria-labelledby="contents">
+<h2 id="contents">On this page</h2>
+<ul>
+<li><a href="#input">Input</a></li>
+<li><a href="#preprocessing">Preprocessing</a></li>
+<li><a href="#ion-trap">Ion-trap MS2</a></li>
+<li><a href="#purity">Precursor purity</a></li>
+<li><a href="#metrics">Similarity metrics</a></li>
+<li><a href="#matched">Minimum matched peaks</a></li>
+<li><a href="#repeats">Repeat scans</a></li>
+<li><a href="#views">Heatmap, pairs and clustering</a></li>
+<li><a href="#networks">Networks</a></li>
+<li><a href="#elution">Elution map</a></li>
+<li><a href="#features">Features and blank fold change</a></li>
+<li><a href="#explorer">Explorer and fragment search</a></li>
+<li><a href="#library">Library search</a></li>
+<li><a href="#difference">Where an analogue differs</a></li>
+<li><a href="#records">Exports and sessions</a></li>
+<li><a href="#references">References</a></li>
+</ul>
+</nav>
+
+<h2 id="input">Input</h2>
+<p>mzML or gzipped mzML, centroided or profile, including numpress-compressed arrays. Centroiding during conversion with the vendor's algorithm is preferable to centroiding in PASS:</p>
+<pre><code>msconvert input.raw --mzML --filter "peakPicking vendor msLevel=1-"</code></pre>
+<p>mzXML and vendor formats are not read. Spectra without peaks and spectra of other MS levels are skipped.</p>
+
+<h2 id="preprocessing">Preprocessing</h2>
+<p>MS1 and MS2 spectra are handled separately, each with its own settings. Each spectrum is cleaned in this order:</p>
+<ol>
+<li>Spectra that the file declares as profile data are centroided (can be turned off). Each local maximum gives one peak with the height of the maximum, at the intensity-weighted m/z of the points of at least half that height.</li>
+<li>Peaks with zero or negative intensity are dropped.</li>
+<li>Peaks closer than twice the m/z tolerance are merged, strongest first: intensities are summed and the m/z is the intensity-weighted mean.</li>
+<li>MS2 only, when the precursor m/z is known: the precursor region is removed. In automatic mode, for charge 1 or unknown, everything above precursor m/z minus the window (1.6 Da) is dropped; for charge 2 or higher only peaks within the window are dropped, because singly charged fragments can lie above the precursor.</li>
+<li>Intensity filters, all of which a peak has to pass: a minimum relative to the base peak of what remains (MS1 0.1%, MS2 1%), an optional absolute floor in the counts of the file, and an optional noise factor (multiple of the lowest intensity in the scan).</li>
+<li>Only the N most intense peaks are kept, if set. The default is 500 for MS1 and no limit for MS2.</li>
+</ol>
+<p>Then, for MS1 only and both optional:</p>
+<ul>
+<li><strong>Blank subtraction.</strong> A peak is kept only if it is at least 3 times (the blank fold) as intense as the most intense matching peak in any MS1 spectrum of the blank, at any retention time.</li>
+<li><strong>Background removal</strong> (off by default; needs at least 10 spectra) drops ions present in at least the chosen fraction of spectra.</li>
+</ul>
+
+<h2 id="ion-trap">Ion-trap MS2</h2>
+<p>The default tolerance (0.01 Da or 10 ppm) suits high-resolution fragment spectra. Ion-trap MS2 is much less accurate and needs about 0.35 Da with 0 ppm, or most true matches are missed. The website recognises ion-trap MS2 from a Thermo filter string containing ITMS or an ion-trap analyser in the instrument configuration. It warns when such a run is read with an MS2 tolerance below 0.1 Da, and when any other run is read with 0.1 Da or more.</p>
+
+<h2 id="purity">Precursor purity</h2>
+<p>Website only. For each MS2 spectrum, purity is the intensity of the precursor ion divided by the total intensity inside the isolation window of the preceding MS1 spectrum. It is unknown when the file gives no isolation window, there is no such MS1 spectrum, or no peak at the precursor. A low value means that the fragments probably come from more than one ion.</p>
+
+<h2 id="metrics">Similarity metrics</h2>
+<p>Two peaks can match when their m/z differ by no more than the tolerance, the larger of the Da and ppm values (default 0.01 Da or 10 ppm). Each peak is matched at most once. Scores lie between 0 and 1; identical non-empty spectra score 1 and an empty spectrum scores 0. Spectra of opposite polarity, when both polarities are known, score 0.</p>
+<dl>
+<dt>Cosine (<code>cosine</code>)</dt>
+<dd>Dot product of L2-normalised weights intensity<sup>p</sup> × m/z<sup>m</sup>. By default p = 0.5 (square root) and m = 0.</dd>
+<dt>Weighted cosine (<code>weighted-cosine</code>)</dt>
+<dd>Cosine with the MassBank weighting m/z<sup>2</sup> × √intensity.</dd>
+<dt>Spectral entropy (<code>entropy</code>)</dt>
+<dd>Weighted spectral entropy similarity (<a href="#ref-li">Li et al., 2021</a>). Intensities are normalised to sum to 1; if the spectral entropy S (natural logarithm) is below 3 they are raised to the power 0.25 + 0.25 S and renormalised. Each matched pair (a, b) contributes ((a+b) log<sub>2</sub>(a+b) − a log<sub>2</sub> a − b log<sub>2</sub> b) / 2.</dd>
+<dt>Bray–Curtis (<code>bray-curtis</code>)</dt>
+<dd>Sum over matched pairs of the smaller of the two sum-normalised intensities, that is, 1 minus the Bray–Curtis dissimilarity.</dd>
+<dt>Modified variants (MS2 only)</dt>
+<dd>Peaks may also match after shifting by the difference between the two precursor m/z values, as in GNPS molecular networking (<a href="#ref-wang">Wang et al., 2016</a>). This finds analogues that differ by a modification. No shift is applied if a precursor is unknown or the difference is within tolerance. Modified cosine, weighted cosine and Bray–Curtis assign matches greedily by contribution across direct and shifted candidates (as in matchms ModifiedCosine). Modified entropy assigns direct matches first and shifted matches second.</dd>
+</dl>
+<p>The shift is the m/z difference only and ignores charge, so for multiply charged precursors, singly charged fragments that carry the modification can be missed. With square-root intensities the Hellinger score is identical to cosine, and <code>hellinger</code> is accepted as a name for it.</p>
+<p>Cosine, weighted cosine and their modified forms agree with <a href="https://github.com/matchms/matchms">matchms</a>, and entropy with <a href="https://github.com/YuanyueLi/MSEntropy">ms_entropy</a>, to the 4 decimals exported.</p>
+
+<h2 id="matched">Minimum matched peaks</h2>
+<p>A high score from one or two peaks is often a coincidence. In a comparison on the website, pairs with fewer matched peaks than the minimum (6 by default) count as 0 in the heatmap overview, the histogram and the pair and network candidates. Matrix exports always hold the unfiltered scores.</p>
+
+<h2 id="repeats">Repeat scans</h2>
+<p>Website only. With <strong>Merge repeat MS2 scans</strong> (on by default), a scan joins a group when it has the same polarity and charge as the group's representative (its scan with the highest TIC), a precursor m/z within the MS1 tolerance of it, a retention time within the merge window (0.5 min by default) and a cosine of at least 0.9 with it. Only the representative is scored.</p>
+
+<h2 id="views">Heatmap, pairs and clustering</h2>
+<p>Website only. When a run has more spectra than the overview has pixels, each cell shows the highest score among the pairs it covers; zooming in rescores the exact pairs. Traces above and beside the heatmap show TIC or BPI of the same spectra. Top pairs lists the best partners (at least 50) of each spectrum that score 0.5 or more, or the network's minimum score if that is lower; restricted to a zoomed heatmap window it holds every pair there. Hierarchical clustering uses average linkage on 1 minus similarity, for up to 4,000 spectra.</p>
+
+<h2 id="networks">Networks</h2>
+<p>An edge needs a score of at least 0.7, at least 6 matched peaks, and each spectrum in the other's 10 best. Edges are then added strongest first, skipping any that would make a cluster larger than 100 spectra. All four values can be changed. On the website, the candidates considered are the best partners of each spectrum among the pairs that reach the minimum score and matched peaks.</p>
+
+<h2 id="elution">Elution map</h2>
+<p>Website only. The elution map compares ions instead of scans. The MS2 scans of one ion are grouped as for <a href="#features">features</a>. Each scan is scaled to a base peak of 100%, and the scans are averaged; a fragment counts only if at least half of the scans contain it. Two ions are then scored once, with the metric and minimum matched peaks of the comparison.</p>
+<p>An ion spans the time around its MS1 apex during which its ion chromatogram stays above 10% of the apex intensity; up to two MS1 spectra in a row may miss it, and the span ends halfway to the next feature of the same ion. An ion that no MS1 spectrum shows spans its MS2 scans. Ions seen for longer than the limit (60 s by default) are hidden as background. Matches below 0.5 are not kept, and at most 500 matches per ion and 50,000 in all. Isomers of one m/z that are not separated in time count as one ion. The optional outline marks matches whose precursor m/z values differ by more than the chosen value; it compares m/z, not neutral mass, so ions of different charge can differ although they are one compound.</p>
+
+<h2 id="features">Features and blank fold change</h2>
+<p>Website only. A feature is one fragmented ion: MS2 scans of the same polarity and charge, with a precursor m/z within the MS1 tolerance and retention times chained within 1 min. Its apex time and intensity are those of the precursor's ion chromatogram in the MS1 spectra around these scans; an ion that no MS1 spectrum shows has intensity 0. Its candidate is the best library candidate of any of its scans. Candidates that share the first block of their InChIKey count as one compound, so that synonyms and stereoisomers are not listed as different ones.</p>
+<p>With a blank run, the same precursor m/z is also extracted from the blank's unprocessed MS1 spectra in the same retention time window. The fold change is the apex intensity in the run divided by that in the blank; it is infinite for an ion absent from the blank and empty without a blank, or when there is nothing to compare. This is separate from the blank subtraction of MS1 peaks above. It compares one run with one blank and is not a quantitation.</p>
+
+<h2 id="explorer">Explorer and fragment search</h2>
+<p>Website only. The chromatogram, spectrum viewer, scan table and ion chromatograms show unprocessed peaks. An extracted-ion chromatogram sums the MS1 intensity within the tolerance of each m/z. The fragment and neutral-loss search lists the MS2 spectra whose unprocessed peaks, at or above the chosen relative intensity, contain every requested fragment and neutral loss (precursor m/z minus the loss), and have the requested precursor if one is given.</p>
+
+<h2 id="library">Library search</h2>
+<p>Website only. MS2 spectra are compared with the entries of an MSP or MGF file after the MS2 preprocessing above is applied to both (without the absolute floor for the library). Cosine and entropy consider only entries of compatible ion mode within the precursor tolerance; the modified metrics search for analogues without a precursor filter. The reverse score counts only the library's peaks, which tolerates extra peaks from co-isolated ions; it flatters sparse library entries, so read it together with the forward score, the matched peaks and the fraction of the query intensity explained.</p>
+<p>A modified metric finds analogues, but also the compound itself. A match is called an analogue only when its precursor m/z differs from yours by more than the MS1 tolerance, or when the library entry has no precursor m/z. All other matches are candidates like those of an ordinary search. A high score marks a candidate, not a confirmed identification.</p>
+<p>Structures and the PubChem search for similar compounds are described under <a href="libraries.html#structures">Libraries</a>.</p>
+
+<h2 id="difference">Where an analogue differs</h2>
+<p>Website only, for singly charged analogues of [M+H]+ and [M−H]− library entries with a SMILES string. The matched peaks of the library spectrum are explained by parts of its structure, made by breaking a bond, or two bonds of a ring, up to twice in a row, within 0.005 Da or 10 ppm. A part counts less with every broken bond, and less as a radical ion. A peak that the analogue shows shifted by the precursor difference is evidence for the atoms in its parts, an unshifted one against them. Assuming a single change, this gives every heavy atom a probability. If the analogue is the heavier one, atoms without hydrogen are held unlikely, because a group needs a place. The shaded atoms are the fewest that together hold 80% of the probability.</p>
+<p>The constants were chosen on 539 pairs of MassBank and MSnLib compounds that differ by one group and whose spectra match with a modified cosine of at least 0.7. On other pairs of the same kind:</p>
+<div class="table-scroll" role="region" aria-label="Accuracy of the shaded part" tabindex="0">
+<table>
+<thead><tr><th scope="col">Pairs</th><th scope="col">Answered</th><th scope="col">True place shaded</th><th scope="col">Atoms shaded</th><th scope="col">Best atom is right</th><th scope="col">Bonds from the true place</th></tr></thead>
+<tbody>
+<tr><th scope="row">Group added, positive</th><td>503 of 594</td><td>84%</td><td>26%</td><td>25%</td><td>2.8 (chance 5.1)</td></tr>
+<tr><th scope="row">Group lost, positive</th><td>502 of 594</td><td>76%</td><td>36%</td><td>26%</td><td>3.2 (chance 5.6)</td></tr>
+<tr><th scope="row">Group added, negative</th><td>414 of 415</td><td>89%</td><td>31%</td><td>21%</td><td>3.1 (chance 4.8)</td></tr>
+</tbody>
+</table>
+</div>
+<p>The negative pairs were chosen to have a shifted peak. Real samples are harder: a wrong match, or a change in several places, still gives a shaded part. The question is that of <a href="#ref-modifinder">ModiFinder</a>; the fragmentation and scoring are PASS's own, and results will differ.</p>
+
+<h2 id="records">Exports and sessions</h2>
+<p>Network edge, GraphML and spectrum table exports from the Export menu carry each spectrum's library candidate with score, matched peaks, adduct, accession and the number of repeat scans; the analysis record names the library and the search settings. A session file holds settings, the identity of the run, candidates, review marks, possible structures and network thresholds, but no spectra.</p>
+
+<h2 id="references">References</h2>
+<ul>
+<li id="ref-li">Li, Y. et al. Spectral entropy outperforms MS/MS dot product similarity for small-molecule compound identification. <cite>Nature Methods</cite> 18, 1524–1531 (2021). <a href="https://doi.org/10.1038/s41592-021-01331-z">doi:10.1038/s41592-021-01331-z</a></li>
+<li id="ref-wang">Wang, M. et al. Sharing and community curation of mass spectrometry data with Global Natural Products Social Molecular Networking. <cite>Nature Biotechnology</cite> 34, 828–837 (2016). <a href="https://doi.org/10.1038/nbt.3597">doi:10.1038/nbt.3597</a></li>
+<li id="ref-modifinder">ModiFinder. <cite>Journal of the American Society for Mass Spectrometry</cite> (2024). <a href="https://doi.org/10.1021/jasms.4c00061">doi:10.1021/jasms.4c00061</a></li>
+</ul>
+</main>
+</div>
+</body>
+</html>

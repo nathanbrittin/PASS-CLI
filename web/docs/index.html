@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Overview – PASS documentation</title>
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../css/docs.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="site-header">
+<a class="brand" href="./"><img src="../favicon.svg" alt="" width="32" height="32"><span><strong>PASS</strong> documentation</span></a>
+<a class="open-app" href="../">Open PASS</a>
+</header>
+<div class="layout">
+<nav class="docs-nav" aria-label="Documentation">
+<ul>
+<li><a href="index.html" aria-current="page">Overview</a></li>
+<li><a href="website.html">Website</a></li>
+<li><a href="libraries.html">Libraries</a></li>
+<li><a href="cli.html">Command line</a></li>
+<li><a href="methods.html">Methods</a></li>
+<li><a href="privacy.html">Privacy</a></li>
+<li><a href="about.html">About</a></li>
+</ul>
+</nav>
+<main id="main" tabindex="-1">
+<h1 id="top">PASS: Pairwise Analyzer for Spectral Similarity</h1>
+<p class="lede">PASS shows which spectra in an LC-MS/MS run look alike, lets you browse the raw data, and can suggest candidate names from a spectral library.</p>
+
+<h2 id="what">What it does and for whom</h2>
+<p>PASS is for people who run mass spectrometers and want to look into a run without writing programs. It comes in two forms that share their calculations:</p>
+<ul>
+<li>A <a href="website.html">website</a> that does all the work inside your browser. You open a run, compare every spectrum with every other one, view the result as a heatmap, elution map, histogram or molecular network, label MS2 spectra from a <a href="libraries.html">spectral library</a>, and list the ions you found.</li>
+<li>A <a href="cli.html">command-line tool</a>, <code>pass-cli</code>, that does the all-against-all comparison unattended and writes the results to files.</li>
+</ul>
+<p>Your files are read and analysed on your computer and are never uploaded. <a href="privacy.html">Privacy</a> lists the exceptions that concern information other than your files.</p>
+<p>Library hits are candidates ranked by spectral similarity. They are not identifications.</p>
+
+<h2 id="quick-start">Quick start</h2>
+<ol>
+<li><a href="../">Open PASS</a> and drop an <code>.mzML</code> or <code>.mzML.gz</code> file on the page. If you have a blank run, add it under <strong>Blank run (optional)</strong>. Press <strong>Analyze file</strong>.</li>
+<li>Read any warnings in the left column. If your MS2 spectra come from an ion trap, choose <strong>Ion trap (0.35 Da / 0 ppm)</strong> under <strong>Processing settings</strong> and press <strong>Read the file again</strong>.</li>
+<li>The comparison starts by itself. On the <strong>Data</strong> tab, look at the <strong>Heatmap</strong> or the <strong>Network</strong>, and click a cell or an edge to see the two spectra against each other.</li>
+<li>On the <strong>Annotate</strong> tab, load a preloaded library or your own MSP or MGF file and press <strong>Search library</strong>.</li>
+<li>On the <strong>Features</strong> tab, review the candidates ion by ion. Keep the work with <strong>Save session</strong>, or print it with <strong>Export</strong>, then <strong>Run report (print or PDF)</strong>.</li>
+</ol>
+
+<h2 id="example">The built-in example</h2>
+<p><strong>Try an example</strong> loads a small made-up run, so you can learn the site without a file of your own. It is positive mode, centroided, with singly charged precursors. It holds four families of related compounds, three unrelated compounds and a few constant background ions.</p>
+<p>What to look for:</p>
+<ul>
+<li>Open the <strong>Network</strong>. Plain cosine links two of the four families: a set of lysophosphatidylcholines, and a flavonoid with its hexoside.</li>
+<li>Press the button <strong>Compare with modified cosine</strong> in the note at the top of the left column. All four families are now linked, because modified cosine also matches fragments shifted by the difference between the precursor masses.</li>
+<li>Click an edge and look at the mirror plot. Diamonds mark the peaks that match only after the shift.</li>
+<li>In <strong>Explore</strong>, open <strong>Find fragments / losses</strong> and search for the fragment 184.0733. It lists the MS2 spectra of the lysophosphatidylcholines, which share that headgroup ion.</li>
+<li>In <strong>Ion chromatograms (XIC)</strong>, extract 303.0499 and 465.1027 to see the flavonoid and its hexoside elute at different times.</li>
+</ul>
+
+<h2 id="file-types">Which files open</h2>
+<p>PASS reads mzML and gzip-compressed mzML, with centroided or profile spectra, including numpress-compressed data. Profile spectra are centroided by PASS, but centroiding with the vendor's algorithm during conversion is preferable.</p>
+<p>It does not read mzXML or vendor files (<code>.raw</code>, <code>.d</code>, <code>.wiff</code>, <code>.lcd</code> and others). Convert them with <a href="https://proteowizard.sourceforge.io/">ProteoWizard msconvert</a>:</p>
+<pre><code>msconvert input.raw --mzML --filter "peakPicking vendor msLevel=1-"</code></pre>
+<p>Unpack archives such as <code>.zip</code> first. PASS analyses one run at a time.</p>
+
+<h2 id="browser">Browser and file size</h2>
+<ul>
+<li>Use a current browser with WebAssembly and module workers. The site must be served over http or https; opening the page file directly from disk does not work.</li>
+<li>A desktop window is recommended. In small, narrow or zoomed windows the page scrolls instead of filling the window.</li>
+<li>A desktop browser is recommended for files over about 100 MB.</li>
+<li>Runs of tens of thousands of spectra fit in a browser tab, because the score matrix is never held in memory. Time grows with the square of the number of spectra.</li>
+<li>A full matrix export is large: 16,000 spectra give a file of more than 1 GB. Chrome or Edge can write a large export straight to disk.</li>
+</ul>
+
+<h2 id="next">Where to go next</h2>
+<ul>
+<li><a href="website.html">Website</a>: every view, how to read it, and its mouse and keyboard controls.</li>
+<li><a href="libraries.html">Libraries</a>: searching, candidates, scores, structures and licences.</li>
+<li><a href="cli.html">Command line</a>: running <code>pass-cli</code> and every setting of its configuration file.</li>
+<li><a href="methods.html">Methods</a>: what is calculated, with references.</li>
+<li><a href="privacy.html">Privacy</a> and <a href="about.html">About</a>: what leaves your computer, how to cite, licence and contact.</li>
+</ul>
+</main>
+</div>
+</body>
+</html>

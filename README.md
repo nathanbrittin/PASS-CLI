@@ -6,7 +6,7 @@
 
 [![CI](https://img.shields.io/github/actions/workflow/status/nathanbrittin/PASS-CLI/rust.yml?label=CI)](https://github.com/nathanbrittin/PASS-CLI/actions) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE.md)
 
-**PASS** (**P**airwise **A**nalyzer for **S**pectral **S**imilarity) is a website for looking into an LC-MS run: browse its spectra, label them with a spectral library, and compare every spectrum with every other one. All the work happens inside your browser. **Your files are never uploaded.** A [command-line tool](docs/CLI.md) does the all-vs-all comparison unattended.
+**PASS** (**P**airwise **A**nalyzer for **S**pectral **S**imilarity) is a website for looking into an LC-MS run: browse its spectra, label them with a spectral library, and compare every spectrum with every other one. All the work happens inside your browser. **Your files are never uploaded.** A [command-line tool](docs/CLI.md) does the all-vs-all comparison unattended. The [documentation](https://nathanbrittin.github.io/PASS-CLI/docs/) explains every view, setting and method.
 
 ![PASS web app](docs/images/pass-web.png)
 

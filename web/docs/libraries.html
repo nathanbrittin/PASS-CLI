@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Libraries – PASS documentation</title>
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../css/docs.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="site-header">
+<a class="brand" href="./"><img src="../favicon.svg" alt="" width="32" height="32"><span><strong>PASS</strong> documentation</span></a>
+<a class="open-app" href="../">Open PASS</a>
+</header>
+<div class="layout">
+<nav class="docs-nav" aria-label="Documentation">
+<ul>
+<li><a href="index.html">Overview</a></li>
+<li><a href="website.html">Website</a></li>
+<li><a href="libraries.html" aria-current="page">Libraries</a></li>
+<li><a href="cli.html">Command line</a></li>
+<li><a href="methods.html">Methods</a></li>
+<li><a href="privacy.html">Privacy</a></li>
+<li><a href="about.html">About</a></li>
+</ul>
+</nav>
+<main id="main" tabindex="-1">
+<h1 id="top">Spectral libraries</h1>
+<p class="lede">PASS compares the MS2 spectra of your run with the entries of a spectral library and lists the best matches as candidates.</p>
+
+<h2 id="choose">Choosing a library</h2>
+<p>All of this is on the <strong>Annotate</strong> tab, under <strong>Library</strong>.</p>
+
+<h3 id="preloaded">Preloaded libraries</h3>
+<p>Choose one under <strong>Preloaded library</strong> and press <strong>Load library</strong>. It is downloaded from the site itself, only when you choose it. Before loading, PASS shows its scope, version, numbers of spectra and compounds, download size and licences. There is one file per ion mode; PASS preselects the mode of your run.</p>
+<div class="table-scroll" role="region" aria-label="Preloaded libraries" tabindex="0">
+<table>
+<thead><tr><th scope="col">Library</th><th scope="col">What it holds</th></tr></thead>
+<tbody>
+<tr><th scope="row">MassBank + MSnLib</th><td>Small molecules: metabolites, drugs, natural products; not peptides or lipids in general. From MassBank 2026.11 and MSnLib v7.</td></tr>
+<tr><th scope="row">GNPS community libraries</th><td>Community-deposited small molecules, natural products, drugs, pesticides and many lipids. An unversioned snapshot of variable quality, not curated by PASS. The app states whether entries lack an adduct.</td></tr>
+</tbody>
+</table>
+</div>
+
+<p>The GNPS library is offered separately and never merged with the other. A copy of the site can be built without it, or without any preloaded library; you can then still use your own file.</p>
+<p>If at least 30% of the precursors with a known charge are 2+ or higher, PASS says that the run looks like peptide data and asks you to tick <strong>Use the small-molecule library anyway</strong>. The preloaded libraries would give wrong candidates for peptides.</p>
+
+<h3 id="own">Your own library</h3>
+<p>Open an <code>.msp</code> or <code>.mgf</code> file under <strong>Your own library (.msp or .mgf)</strong>, or drop it on the page while a run is open. It is read in your browser and never uploaded. PASS reads, where present, the name, precursor m/z, adduct, ion mode, charge, formula, SMILES, InChIKey, accession and licence. Malformed entries are skipped and counted.</p>
+<p>Library peaks get the same MS2 preprocessing as your spectra, except the absolute minimum intensity, because library intensities are only relative.</p>
+
+<h2 id="search">Search settings</h2>
+<div class="table-scroll" role="region" aria-label="Library search settings" tabindex="0">
+<table>
+<thead><tr><th scope="col">Setting</th><th scope="col">Default</th><th scope="col">Meaning</th></tr></thead>
+<tbody>
+<tr><th scope="row">Metric</th><td>Cosine</td><td><strong>Cosine</strong>, <strong>Spectral entropy</strong>, <strong>Modified cosine (analog search)</strong> or <strong>Modified entropy (analog search)</strong>.</td></tr>
+<tr><th scope="row">Precursor tolerance (Da)</th><td>0.01</td><td>The larger of this and the ppm value applies. Not used by analog searches.</td></tr>
+<tr><th scope="row">Precursor tolerance (ppm)</th><td>10</td><td>Describes the accuracy of your MS1 measurement.</td></tr>
+<tr><th scope="row">Minimum score</th><td>0.7</td><td>Weaker matches are not listed.</td></tr>
+<tr><th scope="row">Minimum matched peaks</th><td>6</td><td>A candidate always shares at least one peak.</td></tr>
+<tr><th scope="row">Candidates kept per spectrum</th><td>5</td><td>Up to 50.</td></tr>
+</tbody>
+</table>
+</div>
+
+<p>Fragments are matched with the MS2 tolerance under <strong>Processing settings</strong> on the Data tab. Then press <strong>Search library</strong>.</p>
+<ul>
+<li>Cosine and spectral entropy consider only entries of compatible ion mode whose precursor is within the tolerance. Spectra and entries without a precursor m/z are left out.</li>
+<li>The modified metrics compare every entry of compatible ion mode, whatever its precursor, to find analogues.</li>
+</ul>
+
+<h2 id="candidate">Candidate and analogue</h2>
+<p>A <strong>candidate</strong> is a library compound whose spectrum resembles yours. It is shown as "cand." followed by the name. A candidate is not an identification: different compounds, isomers above all, can give very similar spectra, and the library may not contain your compound.</p>
+<p>A match is called an <strong>analogue</strong> only when it comes from a modified metric and its precursor m/z differs from yours by more than the MS1 tolerance under Processing settings (the larger of the Da and ppm values), or when the library entry has no precursor m/z. It is shown as "analogue of", with the m/z difference where known. Other matches of a modified search are candidates like those of an ordinary search, with their mass error.</p>
+
+<h2 id="scores">Scores</h2>
+<dl>
+<dt>Score (forward)</dt>
+<dd>The similarity of your whole preprocessed spectrum and the library spectrum, from 0 to 1.</dd>
+<dt>Reverse score</dt>
+<dd>Counts only the library's peaks, so extra peaks from co-isolated ions do not lower it. It flatters sparse library entries; read it together with the forward score.</dd>
+<dt>Explained</dt>
+<dd>The fraction of your spectrum's intensity that is in matched peaks.</dd>
+<dt>Matched peaks</dt>
+<dd>The number of peaks the two spectra share.</dd>
+<dt>ppm error</dt>
+<dd>Difference between your precursor and the library's. Not given for analogues.</dd>
+<dt>Close alternatives</dt>
+<dd>The number of other compounds scoring within 0.02 of the best candidate, shown as "+2 close". Further library spectra of the same compound do not count. With close alternatives, the score hardly separates the compounds.</dd>
+</dl>
+<p>Compounds are told apart by the first block of the InChIKey, so stereoisomers count as one, or by name where there is no InChIKey.</p>
+
+<h2 id="structures">Structures</h2>
+<p>The structure beside a library match is drawn in your browser from the SMILES string of the library entry, with OpenChemLib. Entries without a SMILES string show none. For an analogue it is the structure of the library compound, not that of the ion in your run.</p>
+
+<h3 id="difference">Where an analogue differs</h3>
+<p>For an analogue, PASS shades the part of the library structure where the two compounds probably differ. It uses the fragments that both spectra share: one that is shifted by the mass difference holds the changed place, an unshifted one does not. Darker atoms are more likely. The line above the plot says how many fragments the shading rests on.</p>
+<ul>
+<li>It is a hint where to look, not a structure. In tests on pairs of library compounds that differ by one group, the true place was in the shaded part in about four of five.</li>
+<li>It assumes that the match is right and that the two differ in one place only.</li>
+<li>Nothing is shaded when no shifted fragment can be explained by the structure, or when the library ion is not [M+H]+ or [M−H]−.</li>
+<li>If the mass difference is that of an isotope peak, PASS says so: the ion may be the library compound itself.</li>
+</ul>
+<p><a href="methods.html#difference">Methods</a> gives the calculation and its accuracy.</p>
+
+<h2 id="pubchem">Similar compounds in PubChem</h2>
+<p>Under the mirror plot of a library match, <strong>Similar compounds in PubChem</strong> looks for known compounds that have the mass of your ion and a structure like the library compound. This helps to follow up an analogue.</p>
+<ol>
+<li>Check <strong>Ion in your run</strong> (the adduct), <strong>Tolerance (ppm)</strong> (10 at first) and <strong>Similarity at least</strong> (80% at first).</li>
+<li>Press <strong>Search PubChem</strong>. PASS asks for your agreement before the first search of a visit.</li>
+<li>Tick <strong>Possible structure</strong> for those you consider possible. They appear on the <strong>Features</strong> tab.</li>
+</ol>
+<h3 id="pubchem-sends">What is sent</h3>
+<p>The SMILES string of the library compound, a mass range worked out from your precursor m/z and the chosen ion, and the PubChem numbers of the compounds found, to read their properties. PubChem, a public service of the US National Institutes of Health, also sees your internet address. Nothing is sent before you agree, and nothing else from your file. Do not use it if the compound or its mass is confidential.</p>
+<h3 id="pubchem-list">Reading the list</h3>
+<p>Salts and mixtures are left out and stereoisomers count as one compound. The library compound itself comes first if found; the others follow by similarity of OpenChemLib substructure fingerprints, worked out in your browser, so the numbers differ from PubChem's percentage. At most 400 records of a search are read; if there are more, raise the similarity. If the precursor m/z in your file is the isolation target instead of a measured value, use a wider tolerance. A listed compound has a fitting mass and a similar structure; it has not been compared with your spectrum.</p>
+
+<h2 id="licences">Licences and attribution</h2>
+<p>The preloaded libraries are not covered by the licence of the PASS software. They are derived from the works below and keep their licences, and their authors do not endorse PASS.</p>
+<ul>
+<li>MSnLib v7: CC BY 4.0.</li>
+<li>MassBank 2026.11: only records under CC0 1.0, CC BY 4.0 or Data licence Germany, attribution 2.0 (dl-de/by-2-0).</li>
+<li>GNPS community libraries: CC0 1.0, which GNPS states is the default for spectra contributed directly to it.</li>
+</ul>
+<p>Only MS2 records are kept. Peak lists are reduced to peaks of at least 1% of the base peak, at most the 100 most intense, and the metadata is shortened. MSnLib is reduced to one spectrum per compound, adduct and ion mode. Each hit shows its accession and licence.</p>
+<p>The <a href="../libraries/built/attribution.html">attribution page</a> names the authors, copyright holders and publications. It is generated with the libraries, so it exists only on a copy of the site that includes them. See also <a href="about.html#third-party">third-party software and data</a>.</p>
+</main>
+</div>
+</body>
+</html>

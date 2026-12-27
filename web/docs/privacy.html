@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Privacy – PASS documentation</title>
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../css/docs.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="site-header">
+<a class="brand" href="./"><img src="../favicon.svg" alt="" width="32" height="32"><span><strong>PASS</strong> documentation</span></a>
+<a class="open-app" href="../">Open PASS</a>
+</header>
+<div class="layout">
+<nav class="docs-nav" aria-label="Documentation">
+<ul>
+<li><a href="index.html">Overview</a></li>
+<li><a href="website.html">Website</a></li>
+<li><a href="libraries.html">Libraries</a></li>
+<li><a href="cli.html">Command line</a></li>
+<li><a href="methods.html">Methods</a></li>
+<li><a href="privacy.html" aria-current="page">Privacy</a></li>
+<li><a href="about.html">About</a></li>
+</ul>
+</nav>
+<main id="main" tabindex="-1">
+<h1 id="top">Privacy</h1>
+<p class="lede">Your files are opened and analysed entirely inside your browser. Files, file names and spectra are never uploaded.</p>
+
+<h2 id="local">What stays on your computer</h2>
+<ul>
+<li>The run, the blank and your own library are read by the browser tab, using WebAssembly.</li>
+<li>Results are saved only when you choose to export them or save a session, to a place on your computer.</li>
+<li>Preloaded libraries are downloaded from the site itself, only when you choose one.</li>
+<li>Structures are drawn in your browser.</li>
+<li>The site sets no cookies and loads nothing from third parties on its own.</li>
+<li><code>pass-cli</code> reads and writes files on your computer.</li>
+</ul>
+<p>The server that hosts the pages may log ordinary page requests, as any web server does.</p>
+<p>Files that you save can contain information you may want to protect: exports and session files hold file names, candidate names and, for features and sessions, your notes. Handle them accordingly.</p>
+
+<h2 id="pubchem">The PubChem search</h2>
+<p>One function uses another service, and only when you start it and agree: <strong>Similar compounds in PubChem</strong>, under the mirror plot of a library match. PubChem is run by the US National Institutes of Health. The search sends:</p>
+<ul>
+<li>the structure (SMILES) of the library compound;</li>
+<li>a mass range worked out from the precursor m/z of your spectrum;</li>
+<li>the PubChem numbers of the compounds found.</li>
+</ul>
+<p>PubChem also sees your internet address, as any website does. Do not use it if the compound or its mass is confidential.</p>
+<p>Links to other sites, such as a PubChem compound, a MassBank or GNPS record, ProteoWizard or GitHub, open that site when you click them; that site then sees your visit and the address you opened.</p>
+
+<h2 id="statistics">Optional usage statistics</h2>
+<p>The owner of a copy of the site may offer usage statistics. They are off unless a collector is configured and you accept, and Global Privacy Control keeps them off. Where they are not offered, nothing is sent. If you opt in, only these fixed categories are sent to the site owner's collector:</p>
+<ul>
+<li>For each file you load: the outcome (ok, bad file, truncated, out of memory or other); a file-size range; ranges for the numbers of MS1 and MS2 spectra; whether it is gzipped and whether it holds profile data (yes, no or unknown); polarity (positive, negative, mixed or unknown); and an instrument family (a Thermo, SCIEX, Bruker, Waters, Shimadzu or Agilent family, other or unknown).</li>
+<li>Once per visit, the name of each feature used: compare, heatmap zoom, mirror plot, network, histogram, cluster order, matrix export, network export, figure export, explorer, ion chromatogram, library load and library search.</li>
+<li>A protocol version number.</li>
+</ul>
+<p>No file or compound names, file content, m/z values, results, error messages or identifiers are sent, and loading the built-in example is not reported (features you use on it are counted). The collector keeps only daily totals, for 400 days unless its owner sets another period, and stores no IP address or browser details; its hosting provider sees the IP address of a request in order to answer it. You can change your choice with the <strong>Usage statistics</strong> button at the bottom of the page.</p>
+
+<h2 id="storage">Browser storage</h2>
+<p>The only thing PASS stores in your browser is your answer to the usage-statistics question, in local storage. If storage is blocked, the answer lasts until the page is closed. Your runs and results are not kept: closing or reloading the page discards them unless you have saved a session or exported them. Your browser may cache the files of the site, including a downloaded library, as it does for any website.</p>
+</main>
+</div>
+</body>
+</html>

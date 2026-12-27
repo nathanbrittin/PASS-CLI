@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>About – PASS documentation</title>
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../css/docs.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="site-header">
+<a class="brand" href="./"><img src="../favicon.svg" alt="" width="32" height="32"><span><strong>PASS</strong> documentation</span></a>
+<a class="open-app" href="../">Open PASS</a>
+</header>
+<div class="layout">
+<nav class="docs-nav" aria-label="Documentation">
+<ul>
+<li><a href="index.html">Overview</a></li>
+<li><a href="website.html">Website</a></li>
+<li><a href="libraries.html">Libraries</a></li>
+<li><a href="cli.html">Command line</a></li>
+<li><a href="methods.html">Methods</a></li>
+<li><a href="privacy.html">Privacy</a></li>
+<li><a href="about.html" aria-current="page">About</a></li>
+</ul>
+</nav>
+<main id="main" tabindex="-1">
+<h1 id="top">About PASS</h1>
+<p class="lede">PASS, the Pairwise Analyzer for Spectral Similarity, is open-source software by Nathaniel J. Brittin.</p>
+
+<h2 id="cite">How to cite</h2>
+<p>Brittin, N. J. PASS: Pairwise Analyzer for Spectral Similarity, version 3.0.0 [computer software]. <a href="https://github.com/nathanbrittin/PASS-CLI">https://github.com/nathanbrittin/PASS-CLI</a></p>
+<p>Give the version you used. It is shown at the end of the <strong>Methods</strong> dialog of the app, and by <code>pass-cli --version</code>.</p>
+<ul>
+<li>If you use spectral entropy, also cite Li, Y. et al. <cite>Nature Methods</cite> 18, 1524–1531 (2021), <a href="https://doi.org/10.1038/s41592-021-01331-z">doi:10.1038/s41592-021-01331-z</a>.</li>
+<li>For molecular networking, see Wang, M. et al. <cite>Nature Biotechnology</cite> 34, 828–837 (2016), <a href="https://doi.org/10.1038/nbt.3597">doi:10.1038/nbt.3597</a>.</li>
+<li>If you use spectra of a preloaded library, cite its source, listed below.</li>
+</ul>
+
+<h2 id="licence">Licence</h2>
+<p>The PASS software is under the <a href="https://github.com/nathanbrittin/PASS-CLI/blob/master/LICENSE.md">MIT License</a>, © 2025 Nathaniel J. Brittin. The spectral libraries that the website offers are not: they keep the licences of their sources.</p>
+
+<h2 id="third-party">Third-party software and data</h2>
+<p>The full statement is in <a href="https://github.com/nathanbrittin/PASS-CLI/blob/master/NOTICE.md">NOTICE.md</a>.</p>
+<dl>
+<dt>OpenChemLib JS 9.26.0</dt>
+<dd>Draws the structures of library compounds. Copyright (c) 2015-2017, cheminfo, under the BSD 3-Clause licence; <a href="https://github.com/cheminfo/openchemlib-js">source code</a>.</dd>
+<dt>MSnLib v7</dt>
+<dd>Corinna Brungs, Robin Schmid and Tomáš Pluskal, MSnLib mass spectral libraries, <a href="https://doi.org/10.5281/zenodo.21105617">doi:10.5281/zenodo.21105617</a>, CC BY 4.0. Publication: <cite>Nature Methods</cite> 22, 2028–2031 (2025), <a href="https://doi.org/10.1038/s41592-025-02813-0">doi:10.1038/s41592-025-02813-0</a>.</dd>
+<dt>MassBank 2026.11</dt>
+<dd>MassBank consortium and contributors, MassBank data release 2026.11, <a href="https://doi.org/10.5281/zenodo.24082491">doi:10.5281/zenodo.24082491</a>. Only records under CC0 1.0, CC BY 4.0 or dl-de/by-2-0.</dd>
+<dt>GNPS community libraries</dt>
+<dd>Spectra deposited by the community at <a href="https://library.gnps2.org/">GNPS</a>, CC0 1.0 by default. Publication: <a href="https://doi.org/10.1038/nbt.3597">doi:10.1038/nbt.3597</a>.</dd>
+</dl>
+<p>Authors of the library records are named on the <a href="../libraries/built/attribution.html">attribution page</a>, which exists on copies of the site that include the libraries.</p>
+
+<h2 id="upgrading">Upgrading from 1.x</h2>
+<p class="note">Scores of 1.x and of later versions are not comparable. Do not mix results from them.</p>
+<ul>
+<li>Version 1.x had errors in modified cosine, peak matching and background removal.</li>
+<li>Peaks are now matched by tolerance instead of fixed bins, and precursor m/z comes from the selected ion.</li>
+<li><code>cosine</code> uses square-root intensities by default.</li>
+<li>Default noise filtering is relative to the base peak, and background removal no longer runs by default.</li>
+<li>The matrix export labels spectra by scan number instead of file index.</li>
+<li>PQN normalisation and the separate <code>hellinger</code> metric were removed (the name still works). mzXML was never implemented.</li>
+<li>From 2.1.0, scores of mixed-polarity runs differ from 2.0.0: spectra of opposite polarity score 0.</li>
+</ul>
+<p>See the <a href="https://github.com/nathanbrittin/PASS-CLI/blob/master/CHANGELOG.md">change log</a>.</p>
+
+<h2 id="build">Building it yourself</h2>
+<p>You need a Rust toolchain. For the website:</p>
+<pre><code>rustup target add wasm32-unknown-unknown
+cargo install wasm-bindgen-cli --version 0.2.130 --locked
+bash web/build.sh
+python tools/serve.py     # http://localhost:8080, without caching</code></pre>
+<p><code>web/</code> is then a self-contained static site that needs no server code or special headers. The preloaded libraries are built separately with Node.js, from about 3 GB of downloads:</p>
+<pre><code>node tools/build-libraries.mjs</code></pre>
+<p>The repository's workflow publishes the site to GitHub Pages on a version tag or a manual run. If you publish another way, run <code>node tools/version-assets.mjs</code> on a copy of <code>web/</code> as the last step, so that browsers do not mix cached files of two releases.</p>
+<p>For the command-line tool:</p>
+<pre><code>cargo build --release -p pass-cli</code></pre>
+
+<h2 id="contact">Contact and issues</h2>
+<p>Report problems and ask for features in <a href="https://github.com/nathanbrittin/PASS-CLI/issues">GitHub Issues</a>. Contact: Nathan Brittin, <a href="mailto:nathanbrittin@gmail.com">nathanbrittin@gmail.com</a>. Do not attach confidential data to a public issue.</p>
+</main>
+</div>
+</body>
+</html>

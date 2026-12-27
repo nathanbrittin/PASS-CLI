@@ -1,0 +1,351 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Website – PASS documentation</title>
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../css/docs.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="site-header">
+<a class="brand" href="./"><img src="../favicon.svg" alt="" width="32" height="32"><span><strong>PASS</strong> documentation</span></a>
+<a class="open-app" href="../">Open PASS</a>
+</header>
+<div class="layout">
+<nav class="docs-nav" aria-label="Documentation">
+<ul>
+<li><a href="index.html">Overview</a></li>
+<li><a href="website.html" aria-current="page">Website</a></li>
+<li><a href="libraries.html">Libraries</a></li>
+<li><a href="cli.html">Command line</a></li>
+<li><a href="methods.html">Methods</a></li>
+<li><a href="privacy.html">Privacy</a></li>
+<li><a href="about.html">About</a></li>
+</ul>
+</nav>
+<main id="main" tabindex="-1">
+<h1 id="top">Using the website</h1>
+<p class="lede">The tabs follow the order of an analysis: <strong>Data</strong>, <strong>Explore</strong>, <strong>Annotate</strong>, <strong>Features</strong>.</p>
+<nav class="toc" aria-labelledby="contents">
+<h2 id="contents">On this page</h2>
+<ul>
+<li><a href="#data">Data tab: opening a run</a></li>
+<li><a href="#settings">Processing settings</a></li>
+<li><a href="#column">The left column</a></li>
+<li><a href="#comparison">Comparison</a></li>
+<li><a href="#heatmap">Heatmap</a></li>
+<li><a href="#elution">Elution map</a></li>
+<li><a href="#histogram">Score histogram</a></li>
+<li><a href="#network">Network</a></li>
+<li><a href="#top-pairs">Top pairs</a></li>
+<li><a href="#mirror">Mirror plot</a></li>
+<li><a href="#explore">Explore</a></li>
+<li><a href="#annotate">Annotate</a></li>
+<li><a href="#features">Features</a></li>
+<li><a href="#exports">Exports</a></li>
+<li><a href="#report">Run report</a></li>
+<li><a href="#sessions">Sessions</a></li>
+<li><a href="#lists">Tabs and lists</a></li>
+</ul>
+</nav>
+
+<p>Explore, Annotate and Features become available once a run is open. Features also needs MS2 spectra. The <strong>Methods</strong> button at the top of the app gives a short account of the calculations; see also <a href="methods.html">Methods</a>.</p>
+
+<h2 id="data">Data tab: opening a run</h2>
+<p>Under <strong>Open an LC-MS run</strong>, drop an <code>.mzML</code> or <code>.mzML.gz</code> file or click to choose one. <strong>Blank run (optional)</strong> takes a second file and removes MS1 ions that are also present in it. Press <strong>Analyze file</strong>, or <strong>Try an example</strong>. A progress panel with a <strong>Cancel</strong> button shows while PASS works.</p>
+<p>The header then names the file and gives its polarity and numbers of MS1 and MS2 spectra. <strong>Open another</strong> shows the file form again; the loaded run stays until a new one has been read.</p>
+<p>After the file is read, the comparison starts by itself and its plot fills the page.</p>
+
+<h2 id="settings">Processing settings</h2>
+<p>The settings decide which peaks are compared. They can be set before the file is read, or later under <strong>Processing settings</strong> in the left column. After a change, press <strong>Read the file again</strong>.</p>
+<div class="table-scroll" role="region" aria-label="Processing settings and their defaults" tabindex="0">
+<table>
+<thead><tr><th scope="col">Setting</th><th scope="col">Default (MS1 / MS2)</th><th scope="col">Meaning</th></tr></thead>
+<tbody>
+<tr><th scope="row">m/z tolerance (Da)</th><td>0.01 / 0.01</td><td>Peaks match within this distance or the ppm value, whichever is larger.</td></tr>
+<tr><th scope="row">m/z tolerance (ppm)</th><td>10 / 10</td><td>Relative tolerance; matters most at high m/z.</td></tr>
+<tr><th scope="row">Minimum intensity (% of base peak)</th><td>0.1 / 1</td><td>Weaker peaks are removed as noise.</td></tr>
+<tr><th scope="row">Minimum intensity (absolute)</th><td>0 / 0</td><td>In the counts of the file; 0 turns it off. A peak must pass both intensity limits. The run overview gives the median base peak to choose it by.</td></tr>
+</tbody>
+</table>
+</div>
+
+<p>Under <strong>Advanced settings</strong>:</p>
+<div class="table-scroll" role="region" aria-label="Advanced settings and their defaults" tabindex="0">
+<table>
+<thead><tr><th scope="col">Setting</th><th scope="col">Default</th><th scope="col">Meaning</th></tr></thead>
+<tbody>
+<tr><th scope="row">Keep the N most intense peaks</th><td>MS1 500; MS2 empty</td><td>Empty keeps all peaks.</td></tr>
+<tr><th scope="row">Noise factor</th><td>empty</td><td>Keep peaks at least this many times the lowest intensity in the scan.</td></tr>
+<tr><th scope="row">Precursor peak removal</th><td>Automatic (charge aware)</td><td>MS2 only. Stops the unfragmented precursor from dominating the score.</td></tr>
+<tr><th scope="row">Precursor window (Da)</th><td>1.6</td><td>MS2 only. Half-width of the region removed around the precursor.</td></tr>
+<tr><th scope="row">Background removal (% of spectra)</th><td>empty</td><td>MS1 only. Removes ions present in at least this share of MS1 spectra.</td></tr>
+<tr><th scope="row">Intensity exponent (cosine)</th><td>0.5</td><td>0.5 uses square-root intensities.</td></tr>
+<tr><th scope="row">m/z exponent (cosine)</th><td>0</td><td>0 ignores m/z in the weighting.</td></tr>
+<tr><th scope="row">Centroid profile spectra</th><td>on</td><td>Applies to spectra that the file declares as profile data.</td></tr>
+<tr><th scope="row">Blank fold</th><td>3</td><td>With a blank run, keep an MS1 peak only if it is this many times the blank peak.</td></tr>
+<tr><th scope="row">Network minimum score</th><td>0.7</td><td>Also defines "similar partners" for hiding promiscuous spectra.</td></tr>
+<tr><th scope="row">Network minimum matched peaks</th><td>6</td><td>Spectra with fewer peaks are reported as sparse.</td></tr>
+<tr><th scope="row">Network top K neighbours</th><td>10</td><td>An edge needs each end among the K best of the other.</td></tr>
+<tr><th scope="row">Network largest cluster</th><td>100</td><td>0 is no limit.</td></tr>
+</tbody>
+</table>
+</div>
+
+<h3 id="presets">The ion-trap preset</h3>
+<p>The default MS2 tolerance suits high-resolution fragment spectra. Ion-trap MS2 is much less accurate. Under <strong>MS2 resolution</strong>, choose <strong>High resolution (0.01 Da / 10 ppm)</strong> or <strong>Ion trap (0.35 Da / 0 ppm)</strong>. A preset changes the MS2 tolerance only. <strong>Reset to defaults</strong> restores every setting.</p>
+<ul>
+<li>PASS warns when a file says its MS2 spectra come from an ion trap but they were read with a tolerance below 0.1 Da, and when other data were read with 0.1 Da or more. The warning has a button that changes the tolerance and reads the file again.</li>
+<li>A file that records neither an ITMS filter string nor an ion-trap analyser is not recognised. Check the instrument method yourself.</li>
+<li>An ion-trap preset chosen for one file is not carried to the next one, and a warning says so.</li>
+</ul>
+
+<h2 id="column">The left column</h2>
+<p>Everything except the plot is in closed sections in one column on the left. <strong>‹ Hide</strong> collapses it. From top to bottom:</p>
+<ul>
+<li><strong>Warnings</strong> (shown when there are any): read them first.</li>
+<li><strong>Comparison</strong>: level, metric and order.</li>
+<li><strong>Top pairs</strong>: the best-scoring pairs as a list.</li>
+<li><strong>Display</strong>: how the heatmap is drawn.</li>
+<li><strong>Filter</strong>: hide spectra that resemble very many others.</li>
+<li><strong>Chromatogram</strong>: the total ion current (TIC) or base peak intensity (BPI) of the MS1 spectra. Click it to open that MS1 spectrum in Explore.</li>
+<li><strong>Processing settings</strong>: see above.</li>
+<li><strong>Run overview</strong>: spectra per level, retention-time and m/z range, polarity, data type, instrument, peaks kept, base peak, precursor charge and precursor purity.</li>
+</ul>
+<p>In the Elution map and Network views, Top pairs, Display and Filter are replaced by the sections of that view.</p>
+
+<h2 id="comparison">Comparison</h2>
+<p>Choose the <strong>MS level</strong>, the <strong>Similarity metric</strong> and the <strong>Spectrum order</strong> (<strong>Run order (retention time)</strong>, <strong>Precursor m/z</strong> or <strong>Hierarchical clustering</strong>), then press <strong>Compare spectra</strong>. A notice appears while the controls differ from the shown results.</p>
+<ul>
+<li>Metrics listed under <strong>Direct and shifted matches (finds analogues)</strong> apply to MS2 only. <a href="methods.html#metrics">Methods</a> defines each.</li>
+<li><strong>Merge repeat MS2 scans</strong> (on by default) shows repeat scans of one precursor as one spectrum, the one with the highest TIC. <strong>Repeats within (min)</strong> is 0.5 by default. Repeat counts appear as, for example, ×3.</li>
+<li><strong>Minimum matched peaks</strong> (6 by default): pairs with fewer count as 0.</li>
+<li>Clustering is offered for up to 4,000 spectra, counted after merging.</li>
+<li>Spectra of opposite polarity score 0.</li>
+</ul>
+<p class="note">A high score means that two spectra look alike under these settings. It does not say that the compounds are the same or related.</p>
+
+<h2 id="heatmap">Heatmap</h2>
+<p><strong>Shows</strong> every spectrum against every other: rows and columns are spectra, colour is the score, and brighter is more alike with the default colours. Traces above and beside it show the TIC or BPI of the same spectra.</p>
+<p><strong>How to read it.</strong> The diagonal is each spectrum with itself. In run order, bright squares near the diagonal are spectra eluting close together; bright patches away from it are similar spectra at different times. Clustering order gathers similar spectra into blocks. Hovering gives the score, matched peaks, both scans, ΔRT and the difference in precursor m/z.</p>
+<p><strong>Be careful.</strong> When there are more spectra than pixels, each point shows the highest score of several pairs; zoom in to separate them. A click on such a point opens the best pair there, or zooms in if there is none.</p>
+<p><strong>Display</strong> has <strong>Colours</strong>, <strong>Reverse colours</strong>, <strong>Colour from</strong> and <strong>to</strong>, <strong>Hide scores below</strong>, <strong>Hide exact cells with too few matched peaks</strong>, <strong>Trace</strong>, <strong>Axis labels</strong> and <strong>Crosshair</strong>. <strong>Filter</strong> has <strong>Hide promiscuous spectra</strong> <strong>with more similar partners than</strong> a limit; a partner is a spectrum scoring at least the network minimum score.</p>
+<div class="table-scroll" role="region" aria-label="Heatmap controls" tabindex="0">
+<table>
+<thead><tr><th scope="col">Action</th><th scope="col">Mouse or touch</th><th scope="col">Keyboard</th></tr></thead>
+<tbody>
+<tr><th scope="row">Zoom</th><td>Wheel or pinch; the + and − buttons</td><td>+ and −</td></tr>
+<tr><th scope="row">Show all spectra</th><td><strong>Fit</strong> button</td><td>0 or Home</td></tr>
+<tr><th scope="row">Move</th><td>Drag to move the view</td><td>Arrow keys move a cursor; Shift moves faster</td></tr>
+<tr><th scope="row">Zoom to a box</th><td>Shift-drag</td><td>none</td></tr>
+<tr><th scope="row">Open a pair</th><td>Click a cell</td><td>Enter or space</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2 id="elution">Elution map</h2>
+<p><strong>Shows</strong> ions against ions, with retention time on both axes. Each ion is compared once, using an average of its MS2 spectra. A match of two ions is a solid block, as wide and high as the two ions elute, coloured by the score, and drawn on both sides of the diagonal. It needs both MS1 and MS2 spectra. It uses the metric and minimum matched peaks of the comparison.</p>
+<p><strong>How to read it.</strong> A block off the diagonal is a pair of similar ions that elute at different times. Click a block to see the mirror plot of the two averaged spectra and the ion chromatogram of each ion along the sides. Where blocks overlap, the best score is on top, and a click lists all of them under <strong>Matches</strong>.</p>
+<p><strong>Be careful.</strong> Isomers of one m/z that are not separated in time count as one ion. Ions seen for longer than 60 s are hidden as background, so raise the limit for very broad peaks. Matches below 0.5 are not kept. Small blocks are drawn larger than the time over which the ions elute, so that they can be seen.</p>
+<ul>
+<li><strong>Filter</strong>: <strong>Minimum score</strong> (0.7 at first), <strong>Hide ions longer than (s)</strong>, and <strong>Outline Δ m/z above</strong>, which outlines matches whose precursor m/z values differ by more than your value.</li>
+<li><strong>Display</strong>: <strong>Colours</strong> (<strong>As the heatmap</strong> or your own), <strong>Reverse colours</strong>, colour range, <strong>From the minimum score</strong>, <strong>Trace (EIC when a match is selected)</strong>, <strong>Smallest block size</strong>, <strong>Line between blocks</strong>, <strong>Crosshair</strong>.</li>
+<li><strong>PNG</strong> and <strong>CSV</strong> above the plot save the map and the matches.</li>
+<li>If building the map is cancelled, press <strong>Build the map</strong>.</li>
+</ul>
+<div class="table-scroll" role="region" aria-label="Elution map controls" tabindex="0">
+<table>
+<thead><tr><th scope="col">Action</th><th scope="col">Mouse or touch</th><th scope="col">Keyboard</th></tr></thead>
+<tbody>
+<tr><th scope="row">Zoom</th><td>Wheel or pinch; the + and − buttons</td><td>+ and −</td></tr>
+<tr><th scope="row">Whole run</th><td><strong>Fit</strong> button</td><td>0 or Home</td></tr>
+<tr><th scope="row">Move the view</th><td>Drag</td><td>Arrow keys</td></tr>
+<tr><th scope="row">Zoom to a box</th><td>Shift-drag</td><td>none</td></tr>
+<tr><th scope="row">Open a match</th><td>Click a block</td><td>Enter or space in the list under Matches</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2 id="histogram">Score histogram</h2>
+<p><strong>Shows</strong> how many distinct pairs fall into each score range.</p>
+<p><strong>How to read it.</strong> Choose a bin to see how many pairs score at least its lower edge, then press <strong>Apply … as threshold</strong> to hide lower scores in the heatmap and set the minimum of Top pairs. <strong>Logarithmic counts</strong> (on by default) keeps small numbers visible. <strong>Table of bins</strong> gives the values.</p>
+<p><strong>Be careful.</strong> A threshold chosen from the shape of one run has no known error rate.</p>
+<div class="table-scroll" role="region" aria-label="Histogram controls" tabindex="0">
+<table>
+<thead><tr><th scope="col">Action</th><th scope="col">Mouse or touch</th><th scope="col">Keyboard</th></tr></thead>
+<tbody>
+<tr><th scope="row">Read a bin</th><td>Hover</td><td>Left and right arrows</td></tr>
+<tr><th scope="row">Choose a bin</th><td>Click</td><td>Left and right arrows</td></tr>
+<tr><th scope="row">Use as threshold</th><td><strong>Apply … as threshold</strong></td><td>Tab to the button, then Enter</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2 id="network">Network</h2>
+<p><strong>Shows</strong> a molecular network. Each node is a spectrum, or a group of repeat scans, and an edge joins two that reach the minimum score and matched peaks and are each among the best neighbours of the other. Connected nodes form a cluster.</p>
+<p><strong>How to read it.</strong> Click a node for its details, candidate, repeat scans and neighbours; click an edge for its mirror plot. The <strong>Clusters</strong> table below lists each cluster and can show one alone; <strong>Show all clusters</strong> returns. The <strong>Edge list</strong> gives every comparison as a table.</p>
+<p><strong>Be careful.</strong> Positions and distances are chosen by the layout and have no chemical meaning. No edge does not mean no relation: the thresholds, the top-K limit and the largest cluster size all remove edges. With <strong>Edge labels</strong> set to <strong>Δ m/z</strong>, a name in brackets is a hypothesis from the mass difference alone, given only for equal known charges.</p>
+<p>The left column has these sections:</p>
+<ul>
+<li><strong>Thresholds</strong>: <strong>Minimum score</strong>, <strong>Minimum matched peaks</strong> (not below the value under Comparison), <strong>Top K neighbours</strong>, <strong>Largest cluster (0 = no limit)</strong>.</li>
+<li><strong>Find spectra</strong>: by scan, precursor m/z or candidate name.</li>
+<li><strong>Appearance</strong>: node colour, size and labels, edge labels, label size, edge width and opacity by score, spectra without an edge, layout spread.</li>
+<li><strong>Save the shown network</strong>: <strong>PNG</strong>, <strong>SVG</strong>, <strong>Node table (CSV)</strong>, <strong>GraphML</strong>.</li>
+</ul>
+<p>An empty MS2 network from a metric that is not modified offers a button to compare again with its modified form.</p>
+<div class="table-scroll" role="region" aria-label="Network controls" tabindex="0">
+<table>
+<thead><tr><th scope="col">Action</th><th scope="col">Mouse or touch</th><th scope="col">Keyboard</th></tr></thead>
+<tbody>
+<tr><th scope="row">Zoom</th><td>Wheel or pinch; the + and − buttons</td><td>+ and −</td></tr>
+<tr><th scope="row">Fit the network</th><td><strong>Fit</strong> button</td><td>0</td></tr>
+<tr><th scope="row">Pan</th><td>Drag the background</td><td>Arrow keys</td></tr>
+<tr><th scope="row">Move a node</th><td>Drag the node</td><td>none</td></tr>
+<tr><th scope="row">Node details</th><td>Click a node</td><td>none on the plot; use the tables below it</td></tr>
+<tr><th scope="row">Mirror plot</th><td>Click an edge</td><td>Buttons in the Clusters table and Edge list</td></tr>
+<tr><th scope="row">Clear the selection</th><td>Click empty space</td><td>Escape</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2 id="top-pairs">Top pairs</h2>
+<p><strong>Shows</strong> up to 500 of the best-scoring pairs with their score, matched peaks, scans, ΔRT, difference in precursor m/z and candidates.</p>
+<p><strong>How to read it.</strong> Filter with <strong>Min score</strong>, <strong>Min ΔRT</strong> and <strong>Min Δ m/z</strong>, for example to leave out co-eluting ions. <strong>Only pairs in the heatmap window</strong> lists the pairs of a zoomed region. A selected pair offers <strong>Mirror plot</strong>, <strong>Zoom heatmap to pair</strong>, <strong>Show in Explore</strong> and <strong>Precursor XIC</strong>.</p>
+<p><strong>Be careful.</strong> Outside a zoomed window, the list holds the best partners of each spectrum that score at least 0.5, or the network minimum score if that is lower. A very large window must be zoomed further before its pairs can be listed.</p>
+
+<h2 id="mirror">Mirror plot</h2>
+<p><strong>Shows</strong> two spectra, one upward and one downward, in a panel beside the view, so the heatmap or network stays usable. Intensities are relative to the base peak of each spectrum, after preprocessing.</p>
+<p><strong>How to read it.</strong> Circles mark direct matches, diamonds mark matches after a shift by the precursor difference, and grey peaks are unmatched. A triangle marks the precursor m/z. <strong>Matched peaks</strong> lists them with their differences in Da. <strong>Save as SVG</strong> saves the figure.</p>
+<p><strong>Be careful.</strong> Look at which peaks carry the score. Modified matching ignores charge, so singly charged modified fragments of multiply charged precursors can be missed.</p>
+<div class="table-scroll" role="region" aria-label="Mirror plot controls" tabindex="0">
+<table>
+<thead><tr><th scope="col">Action</th><th scope="col">Mouse or touch</th><th scope="col">Keyboard</th></tr></thead>
+<tbody>
+<tr><th scope="row">Previous or next pair, match or candidate</th><td><strong>◀ Previous</strong> and <strong>Next ▶</strong></td><td>Tab to the button, then Enter</td></tr>
+<tr><th scope="row">Open a scan in Explore</th><td><strong>Top scan in Explore</strong>, <strong>Bottom scan in Explore</strong></td><td>Tab to the button, then Enter</td></tr>
+<tr><th scope="row">Close</th><td><strong>Close</strong></td><td>Escape</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2 id="explore">Explore</h2>
+<p>Explore shows peaks as they are recorded in the file, without the preprocessing of the comparison.</p>
+
+<h3 id="viewer">Chromatogram &amp; spectra</h3>
+<p><strong>Shows</strong> the MS1 chromatogram, TIC or base peak (BPC), above a spectrum viewer. <strong>Scans at this time</strong> lists the MS1 scan and the MS2 spectra that follow it.</p>
+<p><strong>How to read it.</strong> Click the trace to open an MS1 spectrum, then pick one of its MS2 spectra. <strong>XIC of precursor</strong> extracts the ion chromatogram of an MS2 precursor. <strong>CSV</strong> and <strong>SVG</strong> save what is shown.</p>
+<p><strong>Be careful.</strong> A run with both polarities opens on positive mode; change <strong>Polarity</strong> to see the other. A run without MS1 spectra has no chromatogram; open spectra from the scan table.</p>
+
+<h3 id="scan-table">Scan table</h3>
+<p><strong>Shows</strong> every spectrum with its time, level, polarity, precursor, candidate, charge, peak count, TIC and base peak. <strong>Find by</strong> scan number, retention time (min) or precursor m/z; <strong>Value or range</strong> takes a number or a range such as 100-200. <strong>Save list as CSV</strong> saves the listed spectra.</p>
+
+<h3 id="xic">Ion chromatograms (XIC)</h3>
+<p><strong>Shows</strong> the summed MS1 intensity within a tolerance (10 ppm by default) of up to 8 m/z values. Press <strong>Extract</strong>. Triangles mark the MS2 scans of each precursor. <strong>Normalise each trace to its maximum</strong> compares shapes. The <strong>Adduct calculator</strong> turns a neutral monoisotopic mass into ion m/z values that you can add to the list.</p>
+<p><strong>Be careful.</strong> With normalised traces the heights say nothing about relative amounts. Without normalisation, intensities still depend on how well each compound ionises.</p>
+
+<h3 id="find">Find fragments / losses</h3>
+<p><strong>Shows</strong> the MS2 spectra that contain every fragment and every neutral loss you enter (precursor m/z minus the loss), optionally for one precursor. <strong>Minimum intensity (% of base peak)</strong> is 1 by default, and the tolerances start at the MS2 settings of the run. Press <strong>Search MS2</strong>.</p>
+<p><strong>Be careful.</strong> A match shows that the peak is there, not what the compound is.</p>
+<div class="table-scroll" role="region" aria-label="Chromatogram and spectrum plot controls" tabindex="0">
+<table>
+<thead><tr><th scope="col">Action</th><th scope="col">Mouse or touch</th><th scope="col">Keyboard</th></tr></thead>
+<tbody>
+<tr><th scope="row">Zoom</th><td>Wheel or pinch; the + and − buttons</td><td>+ and −</td></tr>
+<tr><th scope="row">Reset</th><td><strong>Reset view</strong></td><td>0 or Home</td></tr>
+<tr><th scope="row">Pan</th><td>Drag</td><td>The view follows the cursor moved with the arrows</td></tr>
+<tr><th scope="row">Zoom to a range</th><td>Shift-drag</td><td>none</td></tr>
+<tr><th scope="row">Move between scans or peaks</th><td>Hover to read values</td><td>Left and right arrows; Shift moves faster</td></tr>
+<tr><th scope="row">Open the spectrum (chromatograms)</th><td>Click the trace</td><td>Enter or space</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2 id="annotate">Annotate</h2>
+<p><strong>Shows</strong> library candidates for the MS2 spectra of the run. In the left column, under <strong>Library</strong>, choose a <strong>Preloaded library</strong> and press <strong>Load library</strong>, or open <strong>Your own library (.msp or .mgf)</strong>. Set the options under <strong>Search</strong> and press <strong>Search library</strong>. <a href="libraries.html">Libraries</a> explains them.</p>
+<p><strong>How to read it.</strong> The table has one row per query spectrum with its best candidate. Click a row to list all its candidates, then click one for its mirror plot and structure. <strong>Filter</strong> searches names, formulae, InChIKeys, accessions, adducts and scan numbers. <strong>Show all columns</strong> adds the reverse score, explained intensity, accession, licence and more. <strong>Save candidates as CSV</strong> saves every candidate. <strong>Open Features</strong> moves on.</p>
+<p><strong>Be careful.</strong> Candidates are not identifications. After a change of search settings, search again.</p>
+<div class="table-scroll" role="region" aria-label="Candidate list controls" tabindex="0">
+<table>
+<thead><tr><th scope="col">Action</th><th scope="col">Mouse or touch</th><th scope="col">Keyboard</th></tr></thead>
+<tbody>
+<tr><th scope="row">Open a row of the table</th><td>Click</td><td>Arrow keys, then Enter or space</td></tr>
+<tr><th scope="row">Open a candidate</th><td>Click it</td><td>Tab to it, then Enter</td></tr>
+<tr><th scope="row">Step through candidates</th><td>Previous and Next in the mirror plot</td><td>Up and down arrows in the list</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2 id="features">Features</h2>
+<p><strong>Shows</strong> one row for each ion that was fragmented (one per chromatographic peak), with its best library candidate, precursor m/z, charge, apex time, MS1 apex intensity, fold change over the blank and further columns. It works without a library; the ions then have no names.</p>
+<p><strong>How to read it.</strong> Click a column heading to sort; the table starts with the largest MS1 apex first. Use <strong>Show</strong> (<strong>All features</strong>, <strong>With a candidate</strong>, <strong>With possible structures</strong>), <strong>Review</strong>, <strong>Min. fold over blank</strong> and <strong>Filter</strong> to narrow it. <strong>Candidate compounds</strong> groups candidates that share the first block of their InChIKey. <strong>Save all as CSV</strong> writes every feature, whatever the filters.</p>
+<p class="note">Once a library search has found candidates, the table shows <strong>With a candidate</strong> until you choose otherwise. Choose <strong>All features</strong> to see the ions without a name.</p>
+
+<h3 id="candidates">Candidates</h3>
+<p>The best candidate of a feature is the best one of any of its MS2 scans; candidates that are not analogues come first. <strong>Alternatives</strong> shows <em>+n close</em> when other compounds score within 0.02 of the best, and <em>scans differ</em> when other scans of the ion suggest another compound.</p>
+
+<h3 id="evidence">Evidence</h3>
+<p>Click a row to open the evidence panel: the candidates of its MS2 scans, the MS1 ion chromatogram of the precursor with marks at its MS2 scans, the facts of the ion, and the list of its scans. <strong>Open best MS2</strong> and <strong>XIC in Explore</strong> take you to the raw data. <strong>◀ Previous</strong>, <strong>Next ▶</strong> and <strong>Close</strong> move through the table.</p>
+
+<h3 id="structures">Possible structures</h3>
+<p>Compounds that you tick in the PubChem search under a mirror plot (see <a href="libraries.html#pubchem">Libraries</a>) are listed here for the ion, with a <strong>Remove</strong> button. They have their own column and filter, and appear in the CSV file, the run report and the session file. Their mass fits; they were not compared with the spectrum.</p>
+
+<h3 id="review">Review marks</h3>
+<p><strong>Accept</strong> or <strong>Reject</strong> a feature and write a <strong>Note</strong>. Pressing a mark again removes it. Marks are your verdict and change no score. They are kept when the same file is read again and cleared when another file is opened; use <strong>Save session</strong> to keep them.</p>
+<p><strong>Be careful.</strong> The intensities and the fold change compare single apex values of one run with one blank. They are not a quantitation.</p>
+<div class="table-scroll" role="region" aria-label="Features controls" tabindex="0">
+<table>
+<thead><tr><th scope="col">Action</th><th scope="col">Mouse or touch</th><th scope="col">Keyboard</th></tr></thead>
+<tbody>
+<tr><th scope="row">Sort</th><td>Click a column heading</td><td>Tab to the heading, then Enter or space</td></tr>
+<tr><th scope="row">Open the evidence</th><td>Click a row</td><td>Arrow keys, then Enter or space</td></tr>
+<tr><th scope="row">Open an MS1 spectrum from the chromatogram</th><td>Click the trace</td><td>Left and right arrows, then Enter</td></tr>
+<tr><th scope="row">Zoom the chromatogram</th><td>Wheel, pinch or Shift-drag</td><td>+, − and 0</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2 id="exports">Exports</h2>
+<p>The <strong>Export</strong> menu at the top holds the data and figures of the comparison, so compare spectra first.</p>
+<div class="table-scroll" role="region" aria-label="Export menu" tabindex="0">
+<table>
+<thead><tr><th scope="col">Entry</th><th scope="col">Content</th></tr></thead>
+<tbody>
+<tr><th scope="row">Score matrix (CSV, TSV, JSON)</th><td>Every score of the compared level, labelled by scan number. Always unfiltered: the minimum matched peaks is not applied.</td></tr>
+<tr><th scope="row">Network edges (CSV)</th><td>Pairs joined in the network, with scores, matched peaks and library candidates.</td></tr>
+<tr><th scope="row">Network (GraphML)</th><td>The network for graph software, with candidates.</td></tr>
+<tr><th scope="row">Spectrum table (CSV)</th><td>One row per spectrum, with candidate and number of repeat scans.</td></tr>
+<tr><th scope="row">Analysis record (JSON)</th><td>The settings of the analysis, and the library and search settings.</td></tr>
+<tr><th scope="row">Heatmap (PNG)</th><td>The shown heatmap window.</td></tr>
+<tr><th scope="row">Network (PNG)</th><td>The network figure.</td></tr>
+</tbody>
+</table>
+</div>
+
+<p>PASS asks before writing an export of more than about 100 MB. Other views save their own files: the elution map, the network, chromatograms, spectra, scan list, library candidates and the feature table.</p>
+
+<h2 id="report">Run report</h2>
+<p><strong>Export</strong>, then <strong>Run report (print or PDF)</strong>, lays out the run, its warnings and settings, the library, the candidate compounds and the features <em>as currently listed</em>, and opens the print dialog. Choose to save as PDF there to keep a file. Set the Features filters first. It needs a run with MS2 spectra.</p>
+
+<h2 id="sessions">Sessions</h2>
+<p><strong>Save session</strong> writes a small JSON file with the settings, the name, size and spectrum counts of the run, the name of the blank, the library candidates, the library name and search settings, your review marks and possible structures, and the network thresholds. It holds no spectra.</p>
+<p><strong>Open session</strong> fills in the settings. Open the same mzML file (and the blank) and PASS restores the rest. If the file differs in name, size or spectrum counts, nothing is applied unless you press <strong>Apply to this run anyway</strong>; candidates and marks may then land on the wrong spectra. The library itself is not saved: load it again to see mirror plots or to search again.</p>
+
+<h2 id="lists">Tabs and lists</h2>
+<div class="table-scroll" role="region" aria-label="Controls of tabs and lists" tabindex="0">
+<table>
+<thead><tr><th scope="col">Where</th><th scope="col">Keyboard</th></tr></thead>
+<tbody>
+<tr><th scope="row">A tab (main tabs, Explore views, comparison views)</th><td>Left and right arrows, Home, End</td></tr>
+<tr><th scope="row">A long table (scan table, fragment matches, features, candidates, top pairs, elution matches)</th><td>Up and down arrows, Page Up, Page Down, Home, End; Enter or space opens the row</td></tr>
+<tr><th scope="row">The whole page</th><td>The first press of Tab offers "Skip to content"</td></tr>
+</tbody>
+</table>
+</div>
+</main>
+</div>
+</body>
+</html>
