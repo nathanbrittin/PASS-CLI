@@ -4,7 +4,7 @@ compatibility_date = "2026-12-01"
 
 [vars]
 # Origin of the website (scheme and host only, no path or trailing slash).
-ALLOWED_ORIGIN = "https://nathanbrittin.github.io"
+ALLOWED_ORIGIN = "https://passms.org"
 # Counters older than this are deleted by the daily trigger below.
 RETENTION_DAYS = "400"
 

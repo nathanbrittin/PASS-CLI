@@ -6,7 +6,7 @@ members = ["crates/pass-core", "crates/pass-cli", "crates/pass-wasm"]
 version = "3.0.0"
 edition = "2021"
 license = "MIT"
-repository = "https://github.com/nathanbrittin/PASS-CLI"
+repository = "https://github.com/nathanbrittin/pass-ms"
 
 [workspace.dependencies]
 pass-core = { path = "crates/pass-core" }

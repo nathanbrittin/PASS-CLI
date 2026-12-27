@@ -9,6 +9,7 @@
 - Compounds found in PubChem can be ticked as possible structures of the ion, one or several. The Features tab lists them with their structures, and has a column and a filter for them; they are in its CSV file, the run report and the session file.
 
 ### Changed
+- The website moves to https://passms.org and the repository is renamed from PASS-CLI to pass-ms. The command-line program keeps its name, `pass-cli`.
 - The plot takes the Data tab. All controls, lists and the run overview are closed sections of one column on the left, which can be hidden, and which changes with the view shown.
 
 ### Fixed
