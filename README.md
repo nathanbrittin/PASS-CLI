@@ -25,7 +25,7 @@ Clicking a pair opens its mirror plot, with direct and precursor-shifted peak ma
 
 **Export → Run report** prints the run, its settings, the library and the feature table (or saves them as PDF from the print dialog). **Save session** writes the settings, candidates, review marks and network thresholds to a small JSON file without any spectra; **Open session** restores them once the same mzML file is open again, and warns if it looks different.
 
-Library hits are **candidates**, not identifications: they are shown as "cand." or "analogue of" wherever a spectrum appears.
+Library hits are **candidates**, not identifications: they are shown as "cand." wherever a spectrum appears, or as "analogue of" when a modified metric matched a compound whose precursor m/z differs by more than the MS1 tolerance in Processing settings.
 
 **Ion-trap MS2** needs a wider tolerance than the default. Choose the ion-trap preset (0.35 Da, 0 ppm) under Processing settings on the Data tab. PASS warns when a file says its MS2 spectra come from an ion trap but they are read narrowly, and when other data are read with 0.1 Da or more; a preset chosen for one file is not carried to the next.
 

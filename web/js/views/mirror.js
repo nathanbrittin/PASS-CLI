@@ -342,10 +342,12 @@ export class MirrorDialog {
   }
 
   /**
-   * A query spectrum of the run against a library candidate, with its
-   * structure; `nav` as in `open`, through the other candidates.
+   * A query spectrum of the run against a library candidate, an annotation with
+   * `libraryIndex` and `metric`, with its structure; `nav` as in `open`, through
+   * the other candidates.
    */
-  openMatch(queryIndex, libraryIndex, metric, nav = null) {
+  openMatch(queryIndex, annotation, nav = null) {
+    const { libraryIndex, metric } = annotation;
     const fetch = async () => {
       const scans = (this.scans ??= this.engine.scans());
       const [pair, all] = await Promise.all([
@@ -370,7 +372,7 @@ export class MirrorDialog {
         structure: {
           smiles: b.smiles,
           formula: b.formula,
-          analogue: metric.startsWith('modified-') && Math.abs(a.precursorMz - b.precursorMz) > 0.02,
+          analogue: annotation.analog && annotation.delta !== null,
         },
         analogueQuery: b.smiles && a.precursorMz > 0 ? {
           mz: a.precursorMz, charge, polarity, smiles: b.smiles, adduct: b.adduct, inchikey: b.inchikey, name: b.label,

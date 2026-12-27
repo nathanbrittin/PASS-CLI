@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- Matches of a modified metric are called analogues only when the precursor m/z differs from the library's by more than the MS1 tolerance. The others are candidates like those of an ordinary search, with their mass error, and count as candidate compounds on the Features tab.
+
 ## 3.0.0
 
 ### Added

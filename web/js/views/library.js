@@ -1,7 +1,7 @@
 // Annotate tab: MS2 spectra of the run against a spectral library, either a
 // public one downloaded from this site or a file of the user's own. Hits are
 // candidates ranked by spectral similarity, not identifications.
-import { annotations, compoundKey, shortLabel } from '../annotations.js';
+import { annotations, compoundKey, samePrecursor, shortLabel } from '../annotations.js';
 import { bus } from '../bus.js';
 import { usage } from '../telemetry.js';
 import { CandidateList } from './candidates.js';
@@ -535,9 +535,11 @@ export class LibraryView {
 
   /** `hit` of the query whose candidates are `group`, as the other views describe it. */
   annotation(hit, group) {
-    const analog = this.metric.startsWith('modified-');
     const both = hit.precursorMz > 0 && hit.libraryPrecursorMz > 0;
     const delta = both ? hit.precursorMz - hit.libraryPrecursorMz : null;
+    // A modified search also finds the compound itself.
+    const analog = this.metric.startsWith('modified-')
+      && !(both && samePrecursor(hit.precursorMz, hit.libraryPrecursorMz, this.dataset.params.ms1.tolerance));
     return {
       name: hit.name,
       score: hit.score,

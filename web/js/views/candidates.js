@@ -68,7 +68,7 @@ export class CandidateList {
       else button.removeAttribute('aria-current');
     });
     this.buttons[k].scrollIntoView({ block: 'nearest' });
-    this.mirror.openMatch(scan, annotation.libraryIndex, annotation.metric, entries.length < 2 ? null : {
+    this.mirror.openMatch(scan, annotation, entries.length < 2 ? null : {
       position: () => `Candidate ${formatCount(k + 1)} of ${formatCount(entries.length)}`,
       step: (delta) => {
         // Not once the list shows another spectrum.
