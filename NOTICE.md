@@ -4,6 +4,10 @@ The PASS software is under the [MIT licence](LICENSE.md). The spectral libraries
 
 The libraries are not stored in this repository. `tools/build-libraries.mjs` builds them when the website is deployed, and writes `web/libraries/built/attribution.html`, which the website links to. That page names the authors, copyright holders and publications of every MassBank contributor whose records are included.
 
+## OpenChemLib JS 9.26.0
+
+Draws the structures of library compounds. Copyright (c) 2015-2017, cheminfo, under the BSD 3-Clause licence in [`web/vendor/openchemlib/LICENSE`](web/vendor/openchemlib/LICENSE). `web/vendor/openchemlib/openchemlib.js` is the unmodified `dist/openchemlib.js` of the npm package `openchemlib`; [source code](https://github.com/cheminfo/openchemlib-js).
+
 ## MSnLib v7
 
 Corinna Brungs, Robin Schmid and Tomáš Pluskal, *MSnLib mass spectral libraries*, [doi:10.5281/zenodo.21105617](https://doi.org/10.5281/zenodo.21105617), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).

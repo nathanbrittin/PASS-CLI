@@ -13,6 +13,7 @@
 - Search for the MS2 spectra that contain given fragments and neutral losses.
 - Preloaded public spectral libraries, downloaded from the site only when chosen; hits show accession, licence, reverse score and explained intensity.
 - Library candidates are labelled across the explorer and the comparison views.
+- The structure of the library compound beside its spectrum in the mirror plot and in the saved figure, and candidate lists on the Annotate and Features tabs to click or step through. Close alternatives count other compounds, not further library spectra of the same one.
 - Minimum matched peaks and merging of repeat MS2 scans for comparisons, a list of the top pairs, and more control over the heatmap and network.
 - Elution map: ions against ions in retention time. A match is one solid block, as large as the ions elute and coloured by the score of their averaged MS2 spectra; clicking it shows the mirror plot, both ion chromatograms and the scans behind it. Colour, trace and block options, an outline for matches whose precursors differ by more than a chosen m/z, PNG and CSV export.
 - The absolute minimum intensity is a main setting next to the relative one. The run overview gives the median base peak to choose it by, and warns when the limit empties half of the spectra or more.

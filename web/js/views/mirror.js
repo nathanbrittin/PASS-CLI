@@ -3,6 +3,7 @@
 import { annotations, longLabel, shortLabel } from '../annotations.js';
 import { bus } from '../bus.js';
 import { usage } from '../telemetry.js';
+import { drawStructure, loadStructures } from './structure.js';
 import { candidateOf, candidateText, loadRepeats } from './toppairs.js';
 import {
   clamp, formatCount, formatPrecursor, h, matchedPeaks, metricLabel, niceStep, onThemeChange, PRINT, saveBlob, svg, theme,
@@ -17,6 +18,8 @@ const LEFT = 52;
 const RIGHT = 14;
 const BOTTOM = 62;
 const LEGEND = 300;
+/** Height of a structure under the plot. */
+const BELOW = 190;
 const FONT = 'system-ui, sans-serif';
 
 let ruler = null;
@@ -36,9 +39,12 @@ function fit(content, width) {
  * unit is one pixel at `width` x `height`, so text keeps its size at any width.
  * `titles` names the top and bottom spectrum. `shifts` tells whether the metric
  * can match shifted peaks. `drawCaption` is off on screen, where the drawer
- * shows the caption as text; `note` is a line under it.
+ * shows the caption as text; `note` is a line under it. `structure` is the
+ * `{smiles, formula}` of the bottom spectrum's compound, or nothing.
  */
-function mirrorSvg(pair, level, titles, caption, pal, { shifts, width = WIDTH, height = HEIGHT, drawCaption = true, note = '' }) {
+function mirrorSvg(pair, level, titles, caption, pal, {
+  shifts, structure, dark = false, width = WIDTH, height = HEIGHT, drawCaption = true, note = '',
+}) {
   const { a, b, matches } = pair;
   let low = Infinity;
   let high = -Infinity;
@@ -67,19 +73,23 @@ function mirrorSvg(pair, level, titles, caption, pal, { shifts, width = WIDTH, h
     return element;
   };
 
+  const total = height + (structure?.smiles && width < 460 ? BELOW : 0);
   const root = svg('svg', {
-    viewBox: `0 0 ${width} ${height}`, width, height,
+    viewBox: `0 0 ${width} ${total}`, width, height: total,
     'font-family': FONT, role: 'img',
     'aria-label': `Mirror plot. ${titles[0]} above; ${titles[1]} below. ${caption}`,
   });
-  root.append(svg('rect', { width, height, fill: pal.bg }));
+  root.append(svg('rect', { width, height: total, fill: pal.bg }));
 
   // The legend sits beside the top title, or on its own line where it would not fit.
   const beside = width >= 760;
-  const full = width - LEFT - RIGHT;
+  const room = width - LEFT - RIGHT;
+  // The structure stands beside the library spectrum, or under the plot where there is no room.
+  const side = structure?.smiles && width >= 460 ? Math.round(clamp(width * 0.34, 165, 260)) : 0;
+  const full = room - side;
   root.append(
-    title(16, titles[0], beside ? full - LEGEND - 8 : full),
-    title(height - 10, titles[1], full));
+    title(16, titles[0], beside ? room - LEGEND - 8 : room),
+    title(height - 10, titles[1], room));
   let row = 16;
   if (drawCaption) root.append(text(LEFT, row += 18, caption, { fill: pal.muted }));
   if (note) root.append(text(LEFT, row += 16, note, { fill: pal.muted, 'font-size': 11 }));
@@ -111,8 +121,8 @@ function mirrorSvg(pair, level, titles, caption, pal, { shifts, width = WIDTH, h
   }
   root.append(
     line(LEFT, middle - reach, LEFT, middle + reach, pal.border),
-    line(LEFT, axis, width - RIGHT, axis, pal.border),
-    line(LEFT, middle, width - RIGHT, middle, pal.border),
+    line(LEFT, axis, LEFT + full, axis, pal.border),
+    line(LEFT, middle, LEFT + full, middle, pal.border),
     text(12, middle, 'Relative intensity (%)', { 'text-anchor': 'middle', transform: `rotate(-90 12 ${middle})` }),
     text(LEFT + full / 2, height - 28, 'm/z', { 'text-anchor': 'middle', 'font-style': 'italic' }));
   const step = niceStep((high - low) / Math.max(2, full / 80));
@@ -157,6 +167,19 @@ function mirrorSvg(pair, level, titles, caption, pal, { shifts, width = WIDTH, h
   };
   draw(a, 'a', 1);
   draw(b, 'b', -1);
+  if (structure?.smiles) {
+    const place = side
+      ? { x: LEFT + full + 12, y: middle + 4, width: side - 12, height: axis - middle - 24 }
+      : { x: LEFT, y: height + 4, width: width - LEFT - RIGHT, height: BELOW - 24 };
+    const drawing = drawStructure(structure.smiles, {
+      ...place, color: pal.fg, dark, label: `Structure of the library compound ${structure.formula}`,
+    });
+    const caption = drawing ? structure.formula : 'The structure cannot be drawn.';
+    if (drawing) root.append(drawing);
+    root.append(text(place.x + place.width / 2, place.y + place.height + 14, caption, {
+      'text-anchor': 'middle', fill: pal.muted, 'font-size': 11,
+    }));
+  }
   return root;
 }
 
@@ -242,7 +265,7 @@ export class MirrorDialog {
     if (!this.isOpen) return;
     const focused = this.drawer.contains(document.activeElement);
     this.drawer.hidden = true;
-    document.body.classList.remove('mirror-open');
+    document.body.classList.remove('mirror-open', 'mirror-structure');
     if (focused && this.opener?.isConnected) this.opener.focus();
   }
 
@@ -314,14 +337,19 @@ export class MirrorDialog {
     });
   }
 
-  /** A query spectrum of the run against a library candidate. */
-  openMatch(queryIndex, libraryIndex, metric) {
+  /**
+   * A query spectrum of the run against a library candidate, with its
+   * structure; `nav` as in `open`, through the other candidates.
+   */
+  openMatch(queryIndex, libraryIndex, metric, nav = null) {
     const fetch = async () => {
       const scans = (this.scans ??= this.engine.scans());
-      const [pair, all] = await Promise.all([this.engine.libraryMatch(queryIndex, libraryIndex, metric), scans]);
+      const [pair, all] = await Promise.all([
+        this.engine.libraryMatch(queryIndex, libraryIndex, metric), scans, loadStructures(),
+      ]);
       return { ...pair, charge: all.charge[queryIndex], polarity: all.polarity[queryIndex] };
     };
-    return this.request('Mirror plot: library candidate', null, fetch, ({ a, b, charge, polarity }) => {
+    return this.request('Mirror plot: library candidate', nav, fetch, ({ a, b, charge, polarity }) => {
       const facts = [['Query charge', chargeText(charge, polarity)]];
       if (a.precursorMz > 0 && b.precursorMz > 0) {
         const delta = a.precursorMz - b.precursorMz;
@@ -335,6 +363,11 @@ export class MirrorDialog {
         facts,
         spectra: [],
         candidate: `Candidate from the library, not an identification: ${b.label}`,
+        structure: {
+          smiles: b.smiles,
+          formula: b.formula,
+          analogue: metric.startsWith('modified-') && Math.abs(a.precursorMz - b.precursorMz) > 0.02,
+        },
         charged: charge > 1,
         titles: [
           `Query: scan ${a.label}, ${a.rt.toFixed(2)} min, ${precursorText(a)}`,
@@ -342,10 +375,10 @@ export class MirrorDialog {
         ],
         name: `match_${a.label}_${shorten(b.label)}`,
       };
-    });
+    }, true);
   }
 
-  async request(heading, nav, fetch, describe) {
+  async request(heading, nav, fetch, describe, wide = false) {
     const sequence = ++this.sequence;
     this.current = null;
     this.nav = nav;
@@ -353,6 +386,8 @@ export class MirrorDialog {
     this.title.textContent = heading;
     this.steps.hidden = !nav;
     this.position.textContent = nav?.position() ?? '';
+    // The plot shares its width with the structure.
+    document.body.classList.toggle('mirror-structure', wide);
     if (!this.isOpen) {
       this.opener = document.activeElement;
       this.clearContent();
@@ -411,7 +446,7 @@ export class MirrorDialog {
   }
 
   /** What the reader has to know to read this match. */
-  remarks({ a, b, matched }, { analysis, spectra, metric, charged }, shifted) {
+  remarks({ a, b, matched }, { analysis, spectra, metric, charged, structure }, shifted) {
     const remarks = [];
     const { minMatched } = analysis ?? {};
     if (matched < minMatched && spectra[0].display !== spectra[1].display) {
@@ -424,17 +459,26 @@ export class MirrorDialog {
     if (metric.startsWith('modified-') && charged) {
       remarks.push('Modified matching shifts fragments by the precursor m/z difference and ignores charge, so singly charged modified fragments of multiply charged precursors can be missed.');
     }
+    if (structure) {
+      if (!structure.smiles) remarks.push('The library gives no structure for this compound.');
+      else if (structure.analogue) {
+        remarks.push('The structure is that of the library compound. The ion in your run has another mass: it may be a related compound, or another adduct or a fragment of this one.');
+      }
+    }
     return remarks;
   }
 
   /** Lay the plot out for the width it has. */
   draw() {
     if (!this.current) return;
-    const { pair, level, titles, caption, shifts } = this.current;
+    const { pair, level, titles, caption, shifts, structure } = this.current;
     this.drawnWidth = this.plot.clientWidth;
     const width = Math.max(MIN_WIDTH, this.drawnWidth);
     const height = Math.round(clamp(width * 0.7, 360, 480));
-    this.plot.replaceChildren(mirrorSvg(pair, level, titles, caption, theme(), { shifts, width, height, drawCaption: false }));
+    const dark = matchMedia('(prefers-color-scheme: dark)').matches;
+    this.plot.replaceChildren(mirrorSvg(pair, level, titles, caption, theme(), {
+      shifts, structure, dark, width, height, drawCaption: false,
+    }));
   }
 
   showCandidates() {
@@ -447,11 +491,11 @@ export class MirrorDialog {
 
   async saveSvg() {
     if (!this.current) return;
-    const { pair, level, titles, name, caption, shifts, analysis, spectra, candidates } = this.current;
+    const { pair, level, titles, name, caption, shifts, analysis, spectra, candidates, structure } = this.current;
     const [top, bottom] = candidates ? candidates() : spectra.map(({ display }) => candidateOf(analysis, display)?.annotation);
     const lines = [titles[0], bottom ? `${titles[1]} \u00b7 ${figureCandidate(bottom)}` : titles[1]];
     const markup = new XMLSerializer().serializeToString(
-      mirrorSvg(pair, level, lines, caption, PRINT, { shifts, note: top ? `Top: ${figureCandidate(top)}` : '' }));
+      mirrorSvg(pair, level, lines, caption, PRINT, { shifts, structure, note: top ? `Top: ${figureCandidate(top)}` : '' }));
     usage.feature('export-figure');
     // Labels come from the files; keep the name to safe characters.
     try {

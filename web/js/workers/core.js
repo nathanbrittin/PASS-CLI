@@ -929,6 +929,8 @@ const METHODS = {
       precursorMz: entries.precursorMz(libraryIndex),
       mz: entries.mz(libraryIndex),
       intensity: entries.intensity(libraryIndex),
+      smiles: entries.smiles(libraryIndex),
+      formula: entries.formula(libraryIndex),
     };
     return { value: pairValue(result, a, b) };
   },

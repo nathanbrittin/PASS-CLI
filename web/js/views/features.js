@@ -2,12 +2,13 @@
 // chromatographic peak, with the best library candidate of its MS2 scans, the
 // evidence for it and the scientist's verdict. A candidate is never an
 // identification.
-import { annotations, longLabel, shortLabel } from '../annotations.js';
+import { annotations, compoundKey, longLabel, shortLabel } from '../annotations.js';
 import { bus } from '../bus.js';
 import { featureKey, review } from '../review.js';
 import { usage } from '../telemetry.js';
 import { ascending, Plot } from './plot.js';
 import { printRunReport } from './report.js';
+import { CandidateList } from './candidates.js';
 import { VirtualTable } from './table.js';
 import {
   clamp, csvText, fileStem, formatCount, formatPolarity, h, saveCsv,
@@ -17,6 +18,8 @@ import {
 const RT_WINDOW_MIN = 1;
 /** MS2 scans listed in the evidence panel. */
 const LISTED_SCANS = 100;
+/** Library candidates listed there. */
+const LISTED_CANDIDATES = 20;
 
 const signOf = (polarity) => (polarity > 0 ? '+' : polarity < 0 ? '\u2212' : '');
 const chargeText = ({ charge, polarity }) => `${charge || ''}${signOf(polarity)}` || '?';
@@ -36,9 +39,6 @@ function statusText(mark) {
   const note = mark.note ? '\u270e note' : '';
   return [STATUS_TEXT[mark.status], note].filter(Boolean).join(' ');
 }
-
-/** The same compound under another name has the same first InChIKey block. */
-const compoundKey = (annotation) => annotation.inchikey?.split('-')[0] || annotation.name.trim().toLowerCase();
 
 /** Whether candidate `a` is better evidence than `b`: exact before analogue, then score, peaks and mass error. */
 function better(a, b) {
@@ -192,12 +192,10 @@ export class FeaturesView {
     this.candidate = h('p', { class: 'candidate' });
     this.caveat = h('p', { class: 'help' });
     this.facts = h('dl', { class: 'features-facts' });
+    this.candidatesHint = h('p', { class: 'help' }, 'Library candidates of its MS2 scans, each compound once. Click one for its mirror plot and structure.');
     this.best = button('Open best MS2', () => bus.emit('show-spectrum', this.current.feature.bestScan));
     this.xicButton = button('XIC in Explore', () => bus.emit('show-xic', this.current.feature.precursorMz));
-    this.mirrorButton = button('Library mirror', () => {
-      const { scan, annotation } = this.current;
-      this.mirror.openMatch(scan, annotation.libraryIndex, annotation.metric);
-    });
+    this.candidates = new CandidateList({ mirror: this.mirror });
 
     this.accept = button('Accept', () => this.toggleStatus('accepted'), { 'aria-pressed': 'false' });
     this.reject = button('Reject', () => this.toggleStatus('rejected'), { 'aria-pressed': 'false' });
@@ -233,7 +231,9 @@ export class FeaturesView {
       this.caveat,
       h('div', { class: 'button-group features-review', role: 'group', 'aria-label': 'Your verdict' }, this.accept, this.reject),
       field('features-note', 'Note', this.note),
-      h('div', { class: 'button-group features-open' }, this.best, this.xicButton, this.mirrorButton),
+      this.candidatesHint,
+      this.candidates.element,
+      h('div', { class: 'button-group features-open' }, this.best, this.xicButton),
       canvas,
       this.readout,
       live,
@@ -299,7 +299,6 @@ export class FeaturesView {
 
   updateControls() {
     this.csv.disabled = this.busy || !this.rows.length;
-    this.mirrorButton.disabled = this.busy;
   }
 
   /** A row per feature, with the best candidate across its MS2 scans. */
@@ -319,6 +318,21 @@ export class FeaturesView {
     if (annotation) names.delete(compoundKey(annotation));
     /** `others`: candidates of other scans that are a different compound. */
     return { feature, key: featureKey(feature), annotation, scan, others: [...names.values()] };
+  }
+
+  /** The candidates of all MS2 scans of a feature: each compound once, at its best, the row's own first. */
+  candidatesOf({ feature }) {
+    const best = new Map();
+    for (const scan of feature.scans) {
+      for (const annotation of annotations.get(scan)?.candidates ?? []) {
+        const key = compoundKey(annotation);
+        if (!best.has(key) || better(annotation, best.get(key).annotation)) best.set(key, { annotation, scan });
+      }
+    }
+    return [...best.values()]
+      .sort((a, b) => (better(a.annotation, b.annotation) ? -1 : better(b.annotation, a.annotation) ? 1 : 0))
+      .slice(0, LISTED_CANDIDATES)
+      .map((entry) => ({ ...entry, note: `scan ${this.scans.scan[entry.scan]}` }));
   }
 
   /** The features or their candidates changed. */
@@ -514,9 +528,11 @@ export class FeaturesView {
     this.caveat.textContent = [
       annotation ? 'A candidate is a spectral match, not an identification.' : '',
       others.length ? `Other MS2 scans of this feature suggest: ${others.join('; ')}.` : '',
-      annotation && annotation.libraryIndex === undefined ? 'Search the library again to open its mirror plot.' : '',
+      annotation && !annotation.candidates ? 'Search the library again to list the candidates and see their mirror plots and structures.' : '',
     ].filter(Boolean).join(' ');
-    this.mirrorButton.hidden = annotation?.libraryIndex === undefined;
+    const found = this.candidatesOf(this.current);
+    this.candidates.show(found);
+    this.candidatesHint.hidden = !found.length;
 
     const rows = [
       ['Precursor m/z', feature.precursorMz.toFixed(4)],

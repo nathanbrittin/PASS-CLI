@@ -30,16 +30,24 @@
 .library-count { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.75rem; }
 .library-count p { margin: 0; }
 
-.library-selection { border-top: 1px solid var(--border); max-height: 16rem; overflow: auto; }
-.library-selection h3 { margin: 0.4rem 0; }
-.library-selection ol { margin: 0; padding-left: 1.5rem; }
-.library-selection li p { margin: 0.15rem 0; overflow-wrap: anywhere; }
+.library-selection { border-top: 1px solid var(--border); max-height: 20rem; overflow: auto; }
+.library-selection > p { margin: 0 0 0.35rem; }
+.library-selection-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.25rem 0.75rem; margin: 0.4rem 0 0.2rem; }
+.library-selection-head h3 { margin: 0; }
+
+/* Candidates to click through, on the Annotate and Features tabs */
+.candidate-list { display: flex; flex-direction: column; gap: 0.35rem; margin: 0; padding: 0.2rem 0.2rem 0.2rem 1.6rem; }
+.candidate-list:empty { display: none; }
+.candidate-list li > p { margin: 0.1rem 0 0; padding: 0 0.6rem; font-size: 0.8rem; overflow-wrap: anywhere; }
+.candidate-row { display: block; width: 100%; text-align: left; padding: 0.35rem 0.6rem; overflow-wrap: anywhere; }
+.candidate-row strong { display: block; }
+.candidate-row[aria-current="true"] { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
 
 /* Same condition as the fixed application shell in app.css. */
 @media (min-width: 60rem) and (min-height: 38rem) {
   .library-work > * { flex: none; }
   .library-work > .vtable { flex: 1 1 0; height: auto; min-height: 12rem; }
-  .library-selection { max-height: 35%; }
+  .library-selection { max-height: 45%; }
 }
 
 /* built/attribution.html */

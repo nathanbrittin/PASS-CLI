@@ -77,6 +77,15 @@ impl SpectralLibrary {
         Ok(self.library.compounds[self.entry(index)?].name.clone())
     }
 
+    /// Empty when the entry gives none.
+    pub fn smiles(&self, index: u32) -> Result<String, JsError> {
+        Ok(self.library.compounds[self.entry(index)?].smiles.clone())
+    }
+
+    pub fn formula(&self, index: u32) -> Result<String, JsError> {
+        Ok(self.library.compounds[self.entry(index)?].formula.clone())
+    }
+
     #[wasm_bindgen(js_name = precursorMz)]
     pub fn precursor_mz(&self, index: u32) -> Result<f32, JsError> {
         Ok(self.library.spectra.meta[self.entry(index)?].precursor_mz)

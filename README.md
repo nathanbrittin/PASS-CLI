@@ -18,7 +18,7 @@ Open the site and drop an `.mzML` or `.mzML.gz` file, or choose "Try an example"
 |---|---|
 | **Data** | Open a run and an optional blank; set preprocessing. After loading, the comparison starts by itself: **Heatmap**, **Elution map** (one block per match of two ions, over the time they elute, scored once from their averaged MS2 spectra), **Score histogram** and **Network** subtabs, with the run overview (MS levels, retention-time and m/z range, polarity, instrument, precursor charge and purity, warnings) at the side and the TIC or base-peak chromatogram in a drop-down above |
 | **Explore** | TIC and base-peak chromatograms above an MS1/MS2 spectrum viewer; searchable scan table; extracted-ion chromatograms with an adduct calculator; search for fragments and neutral losses |
-| **Annotate** | Label MS2 spectra from your own MSP or MGF library or a preloaded public one, including analog search |
+| **Annotate** | Label MS2 spectra from your own MSP or MGF library or a preloaded public one, including analog search; click through the candidates of a spectrum to compare mirror plots, each with the structure of the library compound |
 | **Features** | "What is in my sample?": one row per fragmented ion with its best library candidate, retention time, MS1 apex intensity and fold change over the blank; grouping of synonyms, filters, evidence plots, accept/reject marks with notes, CSV |
 
 Clicking a pair opens its mirror plot, with direct and precursor-shifted peak matches. Matrices (CSV, TSV, JSON), networks (CSV, GraphML), tables, chromatograms, spectra, library candidates and figures can be exported. Network and spectrum exports carry the library candidates, and the analysis record names the library and search settings.

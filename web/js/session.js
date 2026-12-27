@@ -17,7 +17,8 @@ export function createSession({ dataset, params, file, blank }, thresholds, libr
   const candidates = [];
   for (let i = 0; i < spectra; i++) {
     const annotation = annotations.get(i);
-    if (annotation) candidates.push([i, annotation]);
+    // Without what refers to the loaded library, which is not part of a session.
+    if (annotation) candidates.push([i, annotationOf(annotation)]);
   }
   const session = {
     format: FORMAT,

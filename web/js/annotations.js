@@ -13,7 +13,7 @@
  * @property {boolean} analog           from a modified (analog) search
  * @property {number|null} delta        query precursor m/z minus library precursor m/z
  * @property {string} library           name of the library it came from
- * @property {number} alternatives      other candidates scoring within 0.02 of this one
+ * @property {number} alternatives      other compounds scoring within 0.02 of the best candidate
  * @property {string} inchikey           '' when the library has none
  * @property {string} formula
  * @property {string} accession
@@ -51,6 +51,9 @@ export const annotations = {
 };
 
 const signed = (value) => `${value >= 0 ? '+' : '\u2212'}${Math.abs(value).toFixed(3)}`;
+
+/** Candidates of one compound share this: the first InChIKey block, so not stereochemistry, or the name. */
+export const compoundKey = ({ inchikey, name }) => inchikey?.split('-')[0] || name.trim().toLowerCase();
 
 /** Short label that cannot be read as an identification. */
 export function shortLabel(annotation) {

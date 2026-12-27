@@ -96,6 +96,8 @@
 
 /* Mirror-plot drawer */
 :root { --mirror-width: min(40rem, 42vw); }
+/* A library match also shows a structure. */
+body.mirror-structure { --mirror-width: min(54rem, 50vw); }
 
 .mirror-drawer {
   position: fixed;

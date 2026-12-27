@@ -1,9 +1,10 @@
 // Annotate tab: MS2 spectra of the run against a spectral library, either a
 // public one downloaded from this site or a file of the user's own. Hits are
 // candidates ranked by spectral similarity, not identifications.
-import { annotations, shortLabel } from '../annotations.js';
+import { annotations, compoundKey, shortLabel } from '../annotations.js';
 import { bus } from '../bus.js';
 import { usage } from '../telemetry.js';
+import { CandidateList } from './candidates.js';
 import { VirtualTable } from './table.js';
 import {
   $, fileStem, formatBytes, formatCount, formatPrecursor, h, saveCsv,
@@ -14,7 +15,7 @@ export const LIBRARY_FILE = /\.(msp|mgf)$/i;
 /** Written by tools/build-libraries.mjs. */
 const LIBRARIES = new URL('../../libraries/', import.meta.url);
 const ION_MODES = ['positive', 'negative'];
-/** Candidates scoring within this of a spectrum's best are close alternatives. */
+/** Other compounds scoring within this of a spectrum's best are close alternatives. */
 const CLOSE = 0.02;
 /** A run whose precursors of known charge are at least this often 2+ or more looks like peptide data. */
 const PEPTIDE_SHARE = 0.3;
@@ -40,15 +41,6 @@ const number = (attributes) => h('input', { type: 'number', inputmode: 'decimal'
 
 /** Six significant digits hide the f32 round-off of the parameters. */
 const short = (value) => String(Number(value.toPrecision(6)));
-
-/** `accession`, linked to its record page for MassBank and GNPS identifiers. */
-function accessionLink(accession) {
-  const id = encodeURIComponent(accession);
-  let href = null;
-  if (accession.startsWith('MSBNK-')) href = `https://massbank.eu/MassBank/RecordDisplay?id=${id}`;
-  else if (accession.startsWith('CCMSLIB')) href = `https://library.gnps2.org/gnpsspectrum?SpectrumID=${id}`;
-  return href ? h('a', { href, rel: 'noopener noreferrer', target: '_blank' }, accession) : accession;
-}
 
 /**
  * A CSV field of text from a library. As in the engine's exports, a leading
@@ -176,6 +168,7 @@ export class LibraryView {
     this.stale = h('p', { class: 'notice warn', role: 'status', hidden: true },
       'The search settings differ from the listed candidates. Search again to update them.');
     this.selection = h('section', { class: 'library-selection', 'aria-label': 'Candidates of the selected spectrum', hidden: true });
+    this.candidates = new CandidateList({ mirror: this.mirror });
     const container = h('div');
     this.table = new VirtualTable({
       container,
@@ -183,7 +176,7 @@ export class LibraryView {
       columns: this.columns(),
       onActivate: (i) => {
         this.select(this.groups[i]);
-        this.openMatch(this.groups[i][0]);
+        this.candidates.open(0);
       },
     });
     const all = h('input', { type: 'checkbox' });
@@ -195,7 +188,7 @@ export class LibraryView {
     this.csv.addEventListener('click', () => this.export());
     return h('div', { class: 'workarea library-work' },
       h('p', { class: 'help' },
-        'Hits are candidates ranked by spectral similarity, not identifications. Click a row for its mirror plot.'),
+        'Hits are candidates ranked by spectral similarity, not identifications. Click a row for its mirror plot, structure and other candidates.'),
       h('div', { class: 'toolbar' },
         field('library-filter', 'Filter', this.filter),
         h('label', { class: 'check' }, all, 'Show all columns'),
@@ -527,7 +520,11 @@ export class LibraryView {
       else this.groups.push([hit]);
     }
     this.publishing = true;
-    annotations.set(new Map(this.groups.map((group) => [group[0].queryIndex, this.annotation(group[0], group)])));
+    annotations.set(new Map(this.groups.map((group) => [group[0].queryIndex, {
+      ...this.annotation(group[0], group),
+      /** All kept for the spectrum, best first; absent after a session is restored. */
+      candidates: group.map((hit) => this.annotation(hit, group)),
+    }])));
     this.publishing = false;
     this.openFeatures.hidden = !this.hits.length;
     this.applyFilter();
@@ -551,13 +548,16 @@ export class LibraryView {
       analog,
       delta,
       library: this.library.name,
-      alternatives: group.filter((other) => other !== hit && other.score >= group[0].score - CLOSE).length,
+      alternatives: new Set(group.filter((other) => other.score >= group[0].score - CLOSE).map(compoundKey)
+        .filter((key) => key !== compoundKey(hit))).size,
       inchikey: hit.inchikey,
       formula: hit.formula,
       accession: hit.accession,
       /** With `metric`, what reopens the mirror plot of this candidate. */
       libraryIndex: hit.libraryIndex,
       metric: this.metric,
+      explained: hit.explained,
+      license: hit.license,
     };
   }
 
@@ -612,10 +612,6 @@ export class LibraryView {
     ];
   }
 
-  openMatch(hit) {
-    this.mirror.openMatch(hit.queryIndex, hit.libraryIndex, this.metric);
-  }
-
   /** List every candidate kept for one query spectrum. */
   select(group) {
     const { queryIndex, precursorMz } = group[0];
@@ -627,26 +623,21 @@ export class LibraryView {
       xic.addEventListener('click', () => bus.emit('show-xic', precursorMz));
       actions.push(xic);
     }
-    const items = group.map((hit) => {
-      const annotation = this.annotation(hit, group);
-      const facts = [
-        `score ${hit.score.toFixed(3)}`, `reverse ${hit.reverseScore.toFixed(3)}`, `${hit.matched} peaks`,
-        `${Math.round(100 * hit.explained)}% explained`,
-        annotation.ppm === null ? '' : `${annotation.ppm.toFixed(1)} ppm`,
-        hit.adduct, hit.formula, hit.inchikey, hit.license,
-        hit !== group[0] && hit.score >= group[0].score - CLOSE ? 'close to the best' : '',
-      ].filter(Boolean).join(' \u00b7 ');
-      const mirror = h('button', { type: 'button', class: 'small', 'aria-label': `Mirror plot of ${hit.name}` }, 'Mirror plot');
-      mirror.addEventListener('click', () => this.openMatch(hit));
-      return h('li', {},
-        h('p', {}, h('strong', {}, shortLabel(annotation)), ' ', mirror),
-        h('p', { class: 'help' }, facts, ...(hit.accession ? [' \u00b7 ', accessionLink(hit.accession)] : [])));
-    });
+    const best = compoundKey(group[0]);
+    const note = (hit) => {
+      if (hit === group[0]) return '';
+      if (compoundKey(hit) === best) return 'another spectrum of the best candidate';
+      return hit.score >= group[0].score - CLOSE ? 'close to the best' : '';
+    };
+    this.candidates.show(group.map((hit) => ({ annotation: this.annotation(hit, group), scan: queryIndex, note: note(hit) })));
     this.selection.replaceChildren(
-      h('h3', {}, `Scan ${this.scans.scan[queryIndex]}, ${this.scans.rt[queryIndex].toFixed(2)} min, `
-        + `precursor m/z ${formatPrecursor(precursorMz)}`),
-      h('div', { class: 'button-group' }, ...actions),
-      h('ol', {}, ...items));
+      h('div', { class: 'library-selection-head' },
+        h('h3', {}, `Scan ${this.scans.scan[queryIndex]}, ${this.scans.rt[queryIndex].toFixed(2)} min, `
+          + `precursor m/z ${formatPrecursor(precursorMz)}`),
+        h('div', { class: 'button-group' }, ...actions)),
+      h('p', { class: 'help' }, group.length > 1
+        ? 'Click a candidate, or use the arrow keys, for its mirror plot and structure.' : 'Click the candidate for its mirror plot and structure.'),
+      this.candidates.element);
     this.selection.hidden = false;
     this.selection.scrollTop = 0;
   }
