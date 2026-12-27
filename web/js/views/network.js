@@ -7,7 +7,7 @@ import { describeDifference, massDifference, shortDifference } from '../massdiff
 import { usage } from '../telemetry.js';
 import {
   canvasBlob, clamp, fileStem, formatCount, formatPolarity, formatPrecursor, frame, h, lutColor, metricLabel,
-  onThemeChange, pointerGestures, PRINT, saveBlob, saveCsv, saveSvg, sizeCanvas, svg, theme,
+  onThemeChange, pointerGestures, PRINT, saveBlob, saveCsv, saveSvg, section, sizeCanvas, svg, theme,
 } from './util.js';
 import { candidateOf, candidateText, loadRepeats } from './toppairs.js';
 
@@ -234,9 +234,6 @@ const button = (label, onClick, attributes = {}) => {
   return element;
 };
 
-const section = (title, open, ...children) => h('details', { class: 'sidebar-section', open },
-  h('summary', {}, title), ...children);
-
 const table = (caption, headings, body) => h('div', { class: 'table-scroll' }, h('table', {},
   caption,
   h('thead', {}, h('tr', {}, ...headings.map((heading) => h('th', { scope: 'col' }, heading)))),
@@ -244,10 +241,12 @@ const table = (caption, headings, body) => h('div', { class: 'table-scroll' }, h
 
 export class NetworkView {
   /**
+   * The plot and its tables go into `root`, the settings into the sidebar part
+   * `controls`, the zoom buttons into `tools`.
    * `onPending(false)` reports that no computation is waited for any more;
    * `onSupersede` that the one being waited for is no longer wanted.
    */
-  constructor({ root, engine, onError, onPending, onSupersede, mirror }) {
+  constructor({ root, controls, tools, engine, onError, onPending, onSupersede, mirror }) {
     this.engine = engine;
     this.onError = onError;
     this.onPending = onPending;
@@ -268,7 +267,7 @@ export class NetworkView {
     this.ruler = document.createElement('canvas').getContext('2d');
     this.redraw = frame(() => this.draw());
 
-    this.build(root);
+    this.build(root, controls, tools);
     this.bindCanvas();
     this.loadColormaps();
     annotations.subscribe(() => this.refresh());
@@ -277,7 +276,7 @@ export class NetworkView {
 
   // ---- DOM -----------------------------------------------------------------
 
-  build(root) {
+  build(root, controls, tools) {
     this.inputs = {
       minScore: h('input', { type: 'number', id: 'net-score', min: '0', max: '1', step: '0.01' }),
       minMatched: h('input', { type: 'number', id: 'net-matched', min: '0', step: '1' }),
@@ -313,7 +312,7 @@ export class NetworkView {
     });
     this.query.addEventListener('input', () => { if (!this.query.value) this.find(false); });
 
-    const controls = {
+    const inputs = {
       color: select('net-color', [
         ['rt', 'Retention time'], ['precursor', 'Precursor m/z'], ['charge', 'Charge'], ['degree', 'Degree'],
         ['purity', 'Precursor purity'], ['cluster', 'Cluster'], ['candidate', 'Has library candidate'],
@@ -334,21 +333,21 @@ export class NetworkView {
       labelSize: slider('net-label-size', '8', '18', '1', '11'),
     };
     this.controls = {
-      ...controls,
-      widthByScore: controls.widthByScore.firstChild,
-      opacityByScore: controls.opacityByScore.firstChild,
-      singletons: controls.singletons.firstChild,
+      ...inputs,
+      widthByScore: inputs.widthByScore.firstChild,
+      opacityByScore: inputs.opacityByScore.firstChild,
+      singletons: inputs.singletons.firstChild,
     };
-    this.colormapField = field('net-colormap', 'Colormap', controls.colormap);
+    this.colormapField = field('net-colormap', 'Colormap', inputs.colormap);
     const appearance = [
-      field('net-color', 'Node colour', controls.color), this.colormapField,
-      field('net-size', 'Node size', controls.size),
-      field('net-labels', 'Node labels', controls.labels),
-      field('net-edge-labels', 'Edge labels', controls.edgeLabels),
-      field('net-edge-scope', 'Label edges', controls.edgeScope),
-      field('net-label-size', 'Label size', controls.labelSize),
-      controls.widthByScore, controls.opacityByScore, controls.singletons,
-      field('net-spread', 'Layout spread', controls.spread),
+      field('net-color', 'Node colour', inputs.color), this.colormapField,
+      field('net-size', 'Node size', inputs.size),
+      field('net-labels', 'Node labels', inputs.labels),
+      field('net-edge-labels', 'Edge labels', inputs.edgeLabels),
+      field('net-edge-scope', 'Label edges', inputs.edgeScope),
+      field('net-label-size', 'Label size', inputs.labelSize),
+      inputs.widthByScore, inputs.opacityByScore, inputs.singletons,
+      field('net-spread', 'Layout spread', inputs.spread),
       h('p', { class: 'help' }, 'Spread loosens each cluster; changing it discards moved nodes. Overlapping labels are left out, so zoom in to read more.'),
       h('p', { class: 'help' }, '\u0394 m/z names in brackets are hypotheses from the mass difference alone, given only for equal known charges.'),
     ];
@@ -371,24 +370,23 @@ export class NetworkView {
       button('Node table (CSV)', () => this.exportNodes()),
       button('GraphML', () => this.exportGraphml()));
 
-    const sidebar = h('aside', { class: 'sidebar', 'aria-label': 'Network controls' },
-      h('button', { type: 'button', class: 'sidebar-toggle small' }, 'Hide panel'),
-      section('Thresholds', true, form),
-      section('Find spectra', true, search, this.foundStatus, this.found),
-      section('Appearance', false, ...appearance),
-      section('Export the shown network', false, exports));
+    controls.replaceChildren(
+      section('Thresholds', form).element,
+      section('Find spectra', search, this.foundStatus, this.found).element,
+      section('Appearance', ...appearance).element,
+      section('Save the shown network', exports).element);
 
     this.showAll = button('Show all clusters', () => this.isolate(-1));
     this.showAll.hidden = true;
     this.status = h('p', { class: 'help', 'aria-live': 'polite' });
     /** Shown with an empty network; the page controller labels the button and runs it. */
     this.remedy = h('p', { hidden: true }, h('button', { type: 'button', 'data-modified': true }));
-    const toolbar = h('div', { class: 'toolbar' },
+    tools.replaceChildren(
+      this.showAll,
       h('div', { class: 'button-group', role: 'group', 'aria-label': 'Network zoom' },
         button('+', () => this.zoom(1.5), { 'aria-label': 'Zoom in' }),
         button('\u2212', () => this.zoom(1 / 1.5), { 'aria-label': 'Zoom out' }),
-        button('Fit', () => this.fit())),
-      this.showAll);
+        button('Fit', () => this.fit())));
 
     this.canvas = h('canvas', {
       class: 'network-canvas', tabindex: '0', role: 'application', 'aria-label': 'Molecular network',
@@ -414,8 +412,7 @@ export class NetworkView {
       table(this.edgeCaption, ['Scan A', 'Scan B', 'Score', 'Matched', '\u0394 m/z', '\u0394 RT (min)', 'Plot'], this.edgeRows));
     this.edgeList.addEventListener('toggle', () => this.listEdges());
 
-    root.replaceChildren(h('div', { class: 'workbench' }, sidebar,
-      h('div', { class: 'workarea' }, toolbar, this.status, this.remedy, this.main, this.componentList, this.edgeList)));
+    root.replaceChildren(h('div', { class: 'workarea' }, this.status, this.remedy, this.main, this.componentList, this.edgeList));
     this.resetReadout();
     this.showDetails();
   }
@@ -460,8 +457,8 @@ export class NetworkView {
     /** Thresholds of the network on screen. */
     this.shown = this.thresholds;
     this.inputs.minMatched.min = String(analysis.minMatched);
-    this.matchedHelp.textContent = `Minimum matched peaks starts at the value under Scoring options (${analysis.minMatched}), which Top pairs uses too.`
-      + (analysis.minMatched > 0 ? ' Raise it here to be stricter; lower it there to go below it.' : '');
+    this.matchedHelp.textContent = analysis.minMatched > 0
+      ? `The minimum under Comparison, ${analysis.minMatched}, applies here too: raise it here to be stricter, lower it there to go below it.` : '';
     this.writeInputs();
   }
 

@@ -89,7 +89,7 @@ export class SettingsForm {
         h('span', { class: 'column-title' }, 'MS2'));
       for (const field of fields) {
         const help = h('span', { class: 'help', id: `help-${field.key}` }, field.help);
-        grid.append(h('div', { class: 'row-label' }, h('label', { for: `set-${field.levels[0]}.${field.key}` }, field.label), help));
+        grid.append(h('div', { class: 'row-label' }, h('label', { for: `set-${field.levels[0]}.${field.key}`, title: field.help }, field.label), help));
         for (const level of BOTH) {
           grid.append(field.levels.includes(level)
             ? this.control(field, `${level}.${field.key}`, `${level.toUpperCase()} ${field.label}`, help.id)
@@ -103,7 +103,7 @@ export class SettingsForm {
       for (const field of fields) {
         const help = h('span', { class: 'help', id: `help-${field.key}` }, field.help);
         grid.append(
-          h('div', { class: 'row-label' }, h('label', { for: `set-${field.key}` }, field.label), help),
+          h('div', { class: 'row-label' }, h('label', { for: `set-${field.key}`, title: field.help }, field.label), help),
           this.control(field, field.key, field.label, help.id),
           h('span'));
       }

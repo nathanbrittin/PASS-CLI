@@ -217,6 +217,8 @@ function layoutData() {
   $('#open-card').hidden = shown;
   $('#open-cancel').hidden = !loaded;
   $('#overview').hidden = !shown;
+  // One form for both: under the file before a run is read, in the sidebar afterwards.
+  $(shown ? '#settings-slot' : '#settings-home').append($('#settings-card'));
   $('#data-bench').classList.toggle('solo', !shown);
   $('#compare-view').hidden = !shown;
   $('#tic-card').hidden = !shown || !previewScans.length;
@@ -287,9 +289,9 @@ function updateStale() {
     button.setAttribute('aria-pressed', String(Boolean(settings.defaults) && settings.matches(MS2_PRESETS[button.dataset.preset])));
   }
   // Beside a loaded run there is no room for the advice, and the file's own warning gives it.
-  const unchanged = loaded && !state.choosing ? '(defaults)' : '(defaults suit high-resolution MS2; open for ion trap)';
-  $('#settings-state').textContent = !params ? '(needs correction)'
-    : JSON.stringify(params) === state.defaultParams ? unchanged : '(changed from the defaults)';
+  const unchanged = loaded && !state.choosing ? 'defaults' : 'defaults suit high-resolution MS2; open for ion trap';
+  $('#settings-state').textContent = !params ? 'needs correction'
+    : JSON.stringify(params) === state.defaultParams ? unchanged : 'changed';
 }
 
 /** Six significant digits hide the f32 round-off of the parameters. */
@@ -390,8 +392,7 @@ async function load(file, blank) {
   updateStale();
   updateControls();
   showTab('data');
-  $('#summary-title').focus({ preventScroll: true });
-  $('#summary-title').scrollIntoView({ block: 'nearest' });
+  $('#tab-data').focus({ preventScroll: true });
   try {
     compare.setDataset(dataset);
     const scans = await explorer.setDataset(dataset);
@@ -599,8 +600,8 @@ function showOverview() {
   $('#run-file').textContent = dataset.fileName;
   $('#run-file').title = dataset.fileName;
   $('#run-counts').textContent = `${run.polarity} polarity \u00b7 ${formatCount(run.ms1)} MS1 \u00b7 ${formatCount(run.ms2)} MS2`;
-  $('#summary-file').textContent = blank ? `${dataset.fileName}, blank: ${blank.name}` : dataset.fileName;
-  $('#profile-note').hidden = !run.profile;
+  $('#summary-blank').hidden = !blank;
+  $('#summary-blank').textContent = blank ? `Blank: ${blank.name}` : '';
 
   const levels = [1, 2].filter((level) => dataset.levels[level]?.n > 0);
   $('#summary-levels').replaceChildren(
@@ -620,8 +621,12 @@ function showOverview() {
     }
   }
   if (!levels.length) warnings.push('The file contains no MS1 or MS2 spectra with peaks, so there is nothing to compare.');
+  if (run.profile) {
+    warnings.push('This run contains profile data. PASS centroids it before comparing spectra, unless turned off in the advanced settings; '
+      + 'Explore shows the profile as recorded. Vendor peak picking in msconvert gives better centroids.');
+  }
   $('#warnings').hidden = !warnings.length;
-  $('#warnings').open = warnings.length <= 5;
+  $('#warnings').open = false;
   $('#warnings-title').textContent = warnings.length === 1 ? '1 warning' : `${formatCount(warnings.length)} warnings`;
   $('#warnings-list').replaceChildren(...warnings.map((warning) => h('li', {}, warning)));
 
@@ -778,7 +783,8 @@ function setupSidebars() {
     if (!button) return;
     const collapsed = button.closest('.workbench').classList.toggle('collapsed');
     button.setAttribute('aria-expanded', String(!collapsed));
-    button.textContent = collapsed ? 'Show panel' : 'Hide panel';
+    button.textContent = collapsed ? '\u203a' : '\u2039 Hide';
+    button.setAttribute('aria-label', collapsed ? 'Show panel' : 'Hide panel');
   });
 }
 
@@ -814,10 +820,19 @@ async function start() {
   const { engine } = state;
   const mirror = new MirrorDialog({ engine, onError: showError });
   compare = new CompareView({
-    root: $('#compare-view'), engine, runTask, mirror, onError: showError, onAnalysis, onNetwork,
+    root: $('#compare-view'),
+    controls: $('#compare-controls'),
+    engine,
+    runTask,
+    mirror,
+    onError: showError,
+    onAnalysis,
+    onNetwork,
   });
   network = new NetworkView({
     root: compare.networkRoot,
+    controls: compare.networkControls,
+    tools: compare.networkTools,
     engine,
     mirror,
     onError: showError,

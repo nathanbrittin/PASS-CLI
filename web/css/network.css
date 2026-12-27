@@ -1,13 +1,8 @@
-/* Network tab. The workbench, sidebar and toolbar classes come from app.css. */
+/* Network tab. The sidebar classes come from app.css. */
 
 #network-view .workarea { display: flex; flex-direction: column; overflow: auto; }
 #network-view .workarea > * { flex: none; }
-#network-view .toolbar { margin: 0; }
-#network-view .sidebar form { display: flex; flex-direction: column; gap: 0.5rem; }
-#network-view .sidebar-section > :not(summary) { margin-bottom: 0.5rem; }
-#network-view .sidebar .field input,
-#network-view .sidebar .field select { width: 100%; }
-#network-view .sidebar .button-group,
+#network-form { display: flex; flex-direction: column; gap: 0.35rem; }
 .network-exports { display: flex; flex-wrap: wrap; gap: 0.35rem; }
 
 .network-found { list-style: none; padding: 0; margin: 0; max-height: 14rem; overflow: auto; }
@@ -24,9 +19,7 @@
 #network-view .network-main.with-details { grid-template-columns: minmax(0, 1fr) minmax(12rem, 16rem); }
 /* In the app shell (app.css) the plot fills the work area; the tables are reached by scrolling it. */
 @media (min-width: 60rem) and (min-height: 38rem) {
-  #network-view .network-main { height: max(27rem, 100% - 4rem); }
-  /* The run overview already takes a column: the controls here are narrower. */
-  .compare-network .workbench:not(.collapsed) { grid-template-columns: 15rem minmax(0, 1fr); }
+  #network-view .network-main { height: max(24rem, 100% - 4rem); }
 }
 .network-stage { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .network-canvas-box { position: relative; flex: 1 1 0; min-height: 14rem; }

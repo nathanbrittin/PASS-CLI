@@ -149,7 +149,7 @@ export class LibraryView {
     this.metricSelect.addEventListener('change', () => this.update());
 
     return h('aside', { class: 'sidebar', 'aria-label': 'Library and search settings' },
-      h('button', { type: 'button', class: 'sidebar-toggle small' }, 'Hide panel'),
+      h('button', { type: 'button', class: 'sidebar-toggle small', 'aria-label': 'Hide panel' }, '\u2039 Hide'),
       section('Library',
         this.preloaded,
         this.unavailable,

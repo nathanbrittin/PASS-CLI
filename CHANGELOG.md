@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Changed
+- The plot takes the Data tab. All controls, lists and the run overview are closed sections of one column on the left, which can be hidden, and which changes with the view shown.
+
 ### Fixed
 - Matches of a modified metric are called analogues only when the precursor m/z differs from the library's by more than the MS1 tolerance. The others are candidates like those of an ordinary search, with their mass error, and count as candidate compounds on the Features tab.
 

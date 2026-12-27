@@ -21,9 +21,11 @@ export function check(label, checked) {
   return { input, element: h('label', { class: 'check' }, input, label) };
 }
 
-/** A summary button with its controls in a popover (see `.menu` in app.css). */
-export const menu = (title, ...children) => h('details', { class: 'menu compare-menu' },
-  h('summary', {}, title), h('div', { class: 'menu-list' }, ...children));
+/** A closed part of a sidebar: `{element, note}`, the note being a few words on its state beside the title. */
+export function section(title, ...children) {
+  const note = h('span', { class: 'summary-note' });
+  return { note, element: h('details', { class: 'sidebar-section' }, h('summary', {}, `${title} `, note), ...children) };
+}
 
 export function svg(tag, attributes = {}, ...children) {
   const element = document.createElementNS('http://www.w3.org/2000/svg', tag);

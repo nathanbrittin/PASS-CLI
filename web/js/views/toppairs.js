@@ -126,8 +126,8 @@ export class TopPairsView {
     this.sequence = 0;
 
     this.score = numberField('Min score', { max: '1', step: '0.01', value: '0.7' });
-    this.rt = numberField('Min \u0394RT (min)', { value: '0' });
-    this.mz = numberField('Min |\u0394 precursor m/z|', { value: '0' });
+    this.rt = numberField('Min \u0394RT', { value: '0', title: 'Retention time difference in minutes' });
+    this.mz = numberField('Min \u0394 m/z', { value: '0', title: 'Difference of the precursor m/z values, in either direction' });
     this.windowOnly = h('input', { type: 'checkbox' });
     for (const input of [this.score.input, this.rt.input, this.mz.input, this.windowOnly]) {
       input.addEventListener('change', () => this.refresh());
@@ -136,11 +136,9 @@ export class TopPairsView {
     this.list = h('div', { class: 'compare-pair-table' });
     this.actions = h('div', { class: 'compare-selection' });
     container.append(
-      h('h2', {}, 'Top pairs'),
       h('div', { class: 'compare-filters' }, this.score.field, this.rt.field, this.mz.field),
       h('label', { class: 'check' }, this.windowOnly, 'Only pairs in the heatmap window'),
-      this.status, this.list, this.actions,
-      h('p', { class: 'help' }, 'Click a pair for its mirror plot; arrow keys step through the list.'));
+      this.status, this.list, this.actions);
 
     const pair = (key) => this.pairs[key];
     const index = (display) => this.analysis.permutation[display];
@@ -152,13 +150,13 @@ export class TopPairsView {
       container: this.list,
       label: 'Top pairs',
       columns: [
-        { title: 'Score', width: 9, value: (k) => pair(k).score.toFixed(3) },
-        { title: 'Peaks', width: 9, value: (k) => String(pair(k).matched) },
-        { title: 'Scans', width: 20, value: (k) => `${scan(pair(k).a)} \u00b7 ${scan(pair(k).b)}` },
+        { title: 'Score', width: 7, value: (k) => pair(k).score.toFixed(3) },
+        { title: 'Peaks', width: 7, value: (k) => String(pair(k).matched) },
+        { title: 'Scans', width: 19, value: (k) => `${scan(pair(k).a)} \u00b7 ${scan(pair(k).b)}` },
         { title: '\u0394RT', width: 8, value: (k) => signed(this.info.rt[index(pair(k).b)] - this.info.rt[index(pair(k).a)], 2) },
         {
           title: '\u0394 m/z',
-          width: 13,
+          width: 11,
           value: (k) => {
             const delta = this.analysis.level === 2 ? mzDelta(this.info, index(pair(k).a), index(pair(k).b)) : null;
             return delta === null ? '\u2013' : signed(delta, 4);

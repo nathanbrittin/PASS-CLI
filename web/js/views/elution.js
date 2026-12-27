@@ -6,8 +6,8 @@ import { bus } from '../bus.js';
 import { usage } from '../telemetry.js';
 import { VirtualTable } from './table.js';
 import {
-  canvasBlob, check, clamp, fileStem, formatCount, formatPrecursor, frame, h, lutColor, matchedPeaks, menu, metricLabel,
-  niceStep, onThemeChange, pointerGestures, PRINT, saveBlob, saveCsv, sizeCanvas, theme,
+  canvasBlob, check, clamp, fileStem, formatCount, formatPrecursor, frame, h, lutColor, matchedPeaks, metricLabel,
+  niceStep, onThemeChange, pointerGestures, PRINT, saveBlob, saveCsv, section, sizeCanvas, theme,
 } from './util.js';
 
 /** Smallest plot side; a smaller figure scrolls instead. */
@@ -15,7 +15,7 @@ const MIN_SIDE = 240;
 /** Shortest window, in minutes. */
 const MIN_SPAN = 0.05;
 const DEFAULTS = { score: '0.7', width: '60' };
-const IDLE = 'Each block is a match of two ions. Its sides are the times over which they elute, its colour the score of their averaged MS2 spectra. Click a block to compare them.';
+const IDLE = 'Each block is a match of two ions, as long as they elute. Click one to compare them. Wheel: zoom. Drag: pan. Shift-drag: zoom to a box.';
 
 const field = (id, label, control) => {
   control.id = id;
@@ -55,7 +55,7 @@ export class ElutionView {
     this.pointer = null;
     /** Precursor m/z difference above which a match is outlined, or null. */
     this.marks = null;
-    /** Choices of the Display menu; `smallest` is the least side of a block in CSS pixels. */
+    /** Choices of the Display section; `smallest` is the least side of a block in CSS pixels. */
     this.style = {
       reverse: false, min: 0, max: 1, trace: 'tic', smallest: 4, edges: true, crosshair: true,
     };
@@ -86,18 +86,13 @@ export class ElutionView {
     this.outline.addEventListener('input', () => this.filter());
     const scoreField = field('elution-score', 'Minimum score', this.score);
     scoreField.append(this.scoreText);
-    this.toolbar = h('div', { class: 'toolbar elution-toolbar' },
-      this.buildDisplay(),
-      scoreField,
-      field('elution-width', 'Hide ions longer than (s)', this.width),
-      field('elution-outline', 'Outline \u0394 m/z above', this.outline),
+    this.tools = h('div', { class: 'compare-tools' },
+      button('PNG', () => this.exportPng(), { 'aria-label': 'Save the map as PNG' }),
+      button('CSV', () => this.exportCsv(), { 'aria-label': 'Save the matches as CSV' }),
       h('div', { class: 'button-group', role: 'group', 'aria-label': 'Map zoom' },
-        button('+', () => this.zoom(2), { class: 'small', 'aria-label': 'Zoom in' }),
-        button('\u2212', () => this.zoom(0.5), { class: 'small', 'aria-label': 'Zoom out' }),
-        button('Fit', () => this.reset(), { class: 'small', 'aria-label': 'Show the whole run' })),
-      h('div', { class: 'button-group' },
-        button('PNG', () => this.exportPng(), { class: 'small', 'aria-label': 'Save the map as PNG' }),
-        button('CSV', () => this.exportCsv(), { class: 'small', 'aria-label': 'Save the matches as CSV' })));
+        button('+', () => this.zoom(2), { 'aria-label': 'Zoom in' }),
+        button('\u2212', () => this.zoom(0.5), { 'aria-label': 'Zoom out' }),
+        button('Fit', () => this.reset(), { 'aria-label': 'Show the whole run' })));
     this.status = h('p', { class: 'help', 'aria-live': 'polite' });
     this.retry = button('Build the map', () => this.show(), { class: 'primary', hidden: true });
 
@@ -109,7 +104,7 @@ export class ElutionView {
     this.figure = h('div', { class: 'compare-figure' }, h('div', { class: 'compare-stack' }, this.base, this.overlay));
     this.readout = h('p', { class: 'readout compare-readout' }, IDLE);
 
-    this.listTitle = h('h2');
+    this.listTitle = h('span');
     this.listAll = button('Show all matches', () => this.list(null), { class: 'small', hidden: true });
     this.actions = h('div', { class: 'compare-selection' });
     const container = h('div', { class: 'compare-pair-table' });
@@ -118,10 +113,10 @@ export class ElutionView {
       container,
       label: 'Matches of ions',
       columns: [
-        { title: 'Score', width: 8, value: (m) => m.score.toFixed(3) },
-        { title: 'Peaks', width: 8, value: (m) => String(m.matched) },
-        { title: 'm/z A', width: 11, value: (m) => formatPrecursor(ion(m.a).precursorMz) },
-        { title: 'm/z B', width: 11, value: (m) => formatPrecursor(ion(m.b).precursorMz) },
+        { title: 'Score', width: 7, value: (m) => m.score.toFixed(3) },
+        { title: 'Peaks', width: 7, value: (m) => String(m.matched) },
+        { title: 'm/z A', width: 10, value: (m) => formatPrecursor(ion(m.a).precursorMz) },
+        { title: 'm/z B', width: 10, value: (m) => formatPrecursor(ion(m.b).precursorMz) },
         { title: '\u0394 m/z', width: 11, value: (m) => signed(this.delta(m)) },
         { title: 'RT A', width: 7, value: (m) => ion(m.a).rtApex.toFixed(2) },
         { title: 'RT B', width: 7, value: (m) => ion(m.b).rtApex.toFixed(2) },
@@ -137,14 +132,20 @@ export class ElutionView {
       onActivate: (match) => this.select(match),
     });
 
-    this.split = h('div', { class: 'compare-split' },
-      h('div', { class: 'compare-main' }, h('div', { class: 'compare-panel' },
-        this.figure, this.readout,
-        h('p', { id: 'elution-help', class: 'help' },
-          'Wheel: zoom. Drag: pan. Shift-drag: zoom to a box. Keys: arrows, + \u2212, 0 for all; the list reaches every match.'))),
-      h('section', { class: 'compare-pairs', 'aria-label': 'Matches' },
-        h('div', { class: 'elution-list-head' }, this.listTitle, this.listAll), container, this.actions));
-    root.append(this.toolbar, this.status, h('p', {}, this.retry), this.split);
+    this.main = h('div', { class: 'compare-main' }, h('div', { class: 'compare-panel' },
+      this.figure, this.readout,
+      h('p', { id: 'elution-help', class: 'sr-only' },
+        'Wheel: zoom. Drag: pan. Shift-drag: zoom to a box. Keys: arrows, + \u2212, 0 for all; the list reaches every match.')));
+    /** For the sidebar, and for the row of the view tabs. */
+    this.controls = h('div', { class: 'sidebar-group' },
+      section('Matches', h('section', { class: 'compare-pairs', 'aria-label': 'Matches' },
+        h('div', { class: 'elution-list-head' }, this.listTitle, this.listAll), container, this.actions)).element,
+      section('Filter',
+        scoreField,
+        field('elution-width', 'Hide ions longer than (s)', this.width),
+        field('elution-outline', 'Outline \u0394 m/z above', this.outline)).element,
+      this.buildDisplay().element);
+    root.append(this.status, h('p', {}, this.retry), this.main);
 
     pointerGestures(this.overlay, {
       accepts: (at) => this.inPlot(at),
@@ -159,7 +160,7 @@ export class ElutionView {
     this.overlay.addEventListener('keydown', (event) => this.key(event));
   }
 
-  /** The controls of the Display menu; each change is drawn at once. */
+  /** The Display section; each change is drawn at once. */
   buildDisplay() {
     this.colormap = h('select', {}, h('option', { value: '' }, 'As the heatmap'));
     this.colormap.addEventListener('change', () => this.chooseColormap());
@@ -193,7 +194,7 @@ export class ElutionView {
       control.id = id;
       return h('div', { class: 'field' }, h('label', { for: id }, label), control);
     };
-    return menu('Display',
+    return section('Display',
       stacked('elution-colormap', 'Colours', this.colormap),
       reverse.element,
       h('div', { class: 'compare-range' },
@@ -254,8 +255,7 @@ export class ElutionView {
     this.traces.clear();
     this.table.setRows([]);
     this.actions.replaceChildren();
-    this.toolbar.hidden = true;
-    this.split.hidden = true;
+    for (const part of [this.controls, this.tools, this.main]) part.hidden = true;
     this.retry.hidden = true;
   }
 
@@ -299,8 +299,7 @@ export class ElutionView {
     this.full = Math.max(MIN_SPAN, run.rtMax - run.rtMin);
     this.x0 = this.y0 = this.first;
     this.span = this.full;
-    this.toolbar.hidden = false;
-    this.split.hidden = false;
+    for (const part of [this.controls, this.tools, this.main]) part.hidden = false;
     this.filter();
   }
 
@@ -349,7 +348,7 @@ export class ElutionView {
   list(stack) {
     this.stack = stack;
     this.rows = stack ?? this.shown;
-    this.listTitle.textContent = stack ? `${formatCount(stack.length)} matches at this point` : 'Matches';
+    this.listTitle.textContent = stack ? `${formatCount(stack.length)} matches at this point` : '';
     this.listAll.hidden = !stack;
     this.table.setRows(this.rows);
     this.highlight();

@@ -89,26 +89,33 @@
 
     <section id="panel-data" class="tab-panel" role="tabpanel" aria-labelledby="tab-data">
       <div id="data-bench" class="workbench data-bench solo">
-      <aside id="overview" class="sidebar" aria-label="Run overview" hidden>
-        <button type="button" class="sidebar-toggle small" aria-expanded="true">Hide panel</button>
-        <h2 id="summary-title" tabindex="-1">Run overview</h2>
-        <p id="summary-file" class="lede"></p>
-        <p id="profile-note" class="notice warn" hidden>This run contains profile data. PASS centroids it before comparing spectra (unless turned off in Advanced settings); the explorer shows the profile as recorded. Vendor peak picking in msconvert gives better centroids.</p>
-        <details id="warnings" class="notice warn" hidden>
+      <aside id="overview" class="sidebar data-sidebar" aria-label="Controls and run overview" hidden>
+        <button type="button" class="sidebar-toggle small" aria-expanded="true" aria-label="Hide panel">&lsaquo; Hide</button>
+        <div id="example-note" class="notice info" hidden>
+          <p>Made-up data: cosine links two of the four compound families, modified cosine all four.</p>
+          <button type="button" class="small" data-modified></button>
+        </div>
+        <details id="warnings" class="sidebar-section warn" hidden>
           <summary id="warnings-title"></summary>
           <ul id="warnings-list"></ul>
         </details>
-        <div id="example-note" class="notice info" hidden>
-          <p><strong>About this example:</strong> four made-up families of related compounds and three unrelated ones. Cosine links two of the families; modified cosine links all four.</p>
-          <button type="button" class="small" data-modified></button>
-        </div>
-        <h3>Next steps</h3>
-        <div class="next-steps">
-          <button type="button" data-goto="explore">Explore spectra and ion chromatograms</button>
-          <button type="button" data-goto="annotate">Label MS2 spectra with a library</button>
-          <button type="button" data-goto="features">Review the feature table</button>
-        </div>
-        <div id="summary-levels" class="level-cards"></div>
+        <div id="compare-controls" class="sidebar-group"></div>
+        <details id="tic-card" class="sidebar-section" hidden>
+          <summary>Chromatogram</summary>
+          <select id="tic-trace" aria-label="Trace">
+            <option value="tic">Total ion current (TIC)</option>
+            <option value="bpc">Base peak intensity (BPI)</option>
+          </select>
+          <canvas id="tic-canvas" class="plot" tabindex="0" role="application" aria-label="Chromatogram of the MS1 spectra"></canvas>
+          <p id="tic-readout" class="readout">Click to open that MS1 spectrum in Explore.</p>
+          <p id="tic-live" class="sr-only" aria-live="polite"></p>
+        </details>
+        <div id="settings-slot"></div>
+        <details class="sidebar-section">
+          <summary>Run overview</summary>
+          <p id="summary-blank" class="help" hidden></p>
+          <div id="summary-levels" class="level-cards"></div>
+        </details>
       </aside>
 
       <div class="workarea data-work">
@@ -145,22 +152,9 @@
         </details>
         <p class="privacy"><strong>Your files stay on this computer.</strong> They are read and analysed inside your browser; files and their names are never uploaded.</p>
       </div>
-      <div class="drawers">
-      <details id="tic-card" class="card drawer" hidden>
-        <summary>Chromatogram (TIC / BPI)</summary>
-        <div class="field inline">
-          <label for="tic-trace">Trace</label>
-          <select id="tic-trace">
-            <option value="tic">Total ion current (TIC)</option>
-            <option value="bpc">Base peak intensity (BPI)</option>
-          </select>
-        </div>
-        <canvas id="tic-canvas" class="plot" tabindex="0" role="application" aria-label="Chromatogram of the MS1 spectra"></canvas>
-        <p id="tic-readout" class="readout">Click the trace to open that MS1 spectrum in Explore.</p>
-        <p id="tic-live" class="sr-only" aria-live="polite"></p>
-      </details>
-      <details id="settings-card" class="card drawer">
-        <summary>Processing settings <span id="settings-state" class="summary-note">(defaults suit high-resolution MS2; open for ion trap)</span></summary>
+      <div id="settings-home">
+      <details id="settings-card" class="card sidebar-section">
+        <summary>Processing settings <span id="settings-state" class="summary-note">defaults suit high-resolution MS2; open for ion trap</span></summary>
         <div class="settings-head">
           <div class="field">
             <span id="preset-label" class="field-label">MS2 resolution</span>
@@ -197,7 +191,7 @@
       <div id="panel-viewer" class="sub-panel" role="tabpanel" aria-labelledby="tab-viewer">
         <div class="workbench viewer">
           <aside class="sidebar" aria-label="MS1 scan and its MS2 spectra">
-            <button type="button" class="sidebar-toggle small" aria-expanded="true">Hide panel</button>
+            <button type="button" class="sidebar-toggle small" aria-expanded="true" aria-label="Hide panel">&lsaquo; Hide</button>
             <details class="sidebar-section" open>
               <summary>Scans at this time</summary>
               <ul id="scan-list" class="scan-list"></ul>
@@ -469,7 +463,7 @@
     <p>A high score from one or two peaks is often a coincidence. In a comparison, pairs with fewer matched peaks than the minimum count as 0 in the heatmap overview, the histogram and the pair and network candidates. Matrix exports always hold the unfiltered scores.</p>
 
     <h3>Merging repeat scans</h3>
-    <p>With &ldquo;Merge repeat MS2 scans&rdquo; (on by default, under Scoring options on the Data tab), repeat scans of the same ion are merged before scoring. A scan joins a group when it has the same polarity and charge as the group's representative (its scan with the highest TIC), a precursor m/z within tolerance, a retention time within the merge window (0.5 min by default) and a cosine of at least 0.9 with it. Only the representative is scored.</p>
+    <p>With &ldquo;Merge repeat MS2 scans&rdquo; (on by default, under Comparison on the Data tab), repeat scans of the same ion are merged before scoring. A scan joins a group when it has the same polarity and charge as the group's representative (its scan with the highest TIC), a precursor m/z within tolerance, a retention time within the merge window (0.5 min by default) and a cosine of at least 0.9 with it. Only the representative is scored.</p>
 
     <h3>Elution map</h3>
     <p>The elution map compares ions instead of scans. The MS2 scans of one ion are grouped as in the Features table. Each scan is scaled to a base peak of 100%, and the scans are averaged; a fragment counts only if at least half of the scans contain it. Two ions are then scored once, with the metric and minimum matched peaks of the comparison. An ion spans the time around its MS1 apex during which its ion chromatogram stays above 10% of the apex intensity; up to two MS1 spectra in a row may miss it, and the span ends halfway to the next feature of the same ion. Ions seen for longer than the limit (60 s by default) are hidden as background. Matches below 0.5 are not kept, and isomers of one m/z that are not separated in time count as one ion. The outline marks matches whose precursor m/z values differ by more than the chosen value; it compares m/z, not neutral mass, so ions of different charge can differ although they are one compound.</p>

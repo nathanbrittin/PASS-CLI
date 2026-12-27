@@ -267,28 +267,46 @@ caption { text-align: left; }
 .sidebar > * { flex: none; }
 .sidebar-toggle { align-self: flex-start; }
 .sidebar-section > summary { border-bottom: 1px solid var(--border); margin-bottom: 0.4rem; }
+.card.sidebar-section > summary { border: 0; margin: 0; }
 .workarea { display: flex; flex-direction: column; gap: 0.5rem; min-width: 0; }
 
 /* Data tab */
 
-/* The run overview beside the comparison; before a run is open, the file form alone. */
+/* The plot takes the page; everything else is a closed line in the sidebar. Before a run is open, the file form alone. */
+.data-bench { grid-template-columns: 17rem minmax(0, 1fr); }
 .data-bench.solo { grid-template-columns: minmax(0, 1fr); }
 .data-bench.solo .data-work > * { width: 100%; max-width: 76rem; margin-left: auto; margin-right: auto; }
-.drawers { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0.5rem; }
-.drawers > .card { flex: 1 1 16rem; min-width: 0; margin: 0; padding: 0.1rem 0.9rem; }
-.drawers > .card[open] { flex-basis: 100%; padding-bottom: 0.75rem; }
-#overview h2 { font-size: 1.05rem; margin: 0; }
-#overview h3 { margin: 0.25rem 0 0; }
-#overview p { margin: 0; font-size: 0.875rem; overflow-wrap: anywhere; }
-#overview .level-cards { grid-template-columns: minmax(0, 1fr); gap: 0.5rem; }
-#overview .level-card { padding: 0.5rem 0.7rem; }
-#overview .next-steps { flex-direction: column; gap: 0.35rem; }
-#overview .next-steps button { font-size: 0.875rem; text-align: left; }
-#example-note button { margin-top: 0.4rem; }
-#overview .level-card { font-size: 0.85rem; }
-#overview .level-card dl { font-size: inherit; column-gap: 0.5rem; }
 .data-bench.collapsed > .sidebar { align-self: start; }
-.summary-note { font-size: 0.85rem; font-weight: 400; color: var(--muted); }
+.summary-note { font-size: 0.85em; font-weight: 400; color: var(--muted); }
+
+.sidebar-group { display: flex; flex-direction: column; min-width: 0; }
+.data-sidebar { gap: 0; padding: 0.3rem 0.6rem; font-size: 0.875rem; }
+.data-sidebar .sidebar-toggle { align-self: flex-end; padding: 0 0.4rem; font-size: 0.8rem; }
+.data-sidebar .sidebar-section { margin: 0; padding: 0; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; }
+.data-sidebar .sidebar-section > summary { padding: 0.3rem 0; margin: 0; border: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.data-sidebar .sidebar-section[open] { padding-bottom: 0.5rem; }
+.data-sidebar .sidebar-section > :not(summary) { margin-top: 0; margin-bottom: 0.4rem; }
+.data-sidebar .sidebar-section.warn { background: var(--warn-bg); color: var(--warn-fg); margin: 0 -0.6rem; padding: 0 0.6rem; }
+.data-sidebar .sidebar-section.warn ul { padding-left: 1.1rem; }
+.data-sidebar .notice { margin: 0.3rem 0; padding: 0.4rem 0.6rem; }
+.data-sidebar .notice p { margin: 0 0 0.3rem; }
+.data-sidebar .help, .data-sidebar .readout { font-size: 0.8rem; overflow-wrap: anywhere; }
+.data-sidebar .field { gap: 0.1rem; }
+.data-sidebar .field label, .data-sidebar .field-label { font-size: 0.8rem; font-weight: 400; }
+.data-sidebar .check { display: flex; }
+.data-sidebar select, .data-sidebar .field > input { width: 100%; }
+.data-sidebar .field.inline > input { width: 5rem; }
+.data-sidebar select, .data-sidebar input { padding: 0.15rem 0.35rem; }
+.data-sidebar button { font-size: 0.8rem; padding: 0.15rem 0.5rem; }
+.data-sidebar .level-cards { grid-template-columns: minmax(0, 1fr); gap: 0.4rem; }
+.data-sidebar .level-card { padding: 0; border: 0; }
+.data-sidebar .level-card h3 { margin: 0; font-size: inherit; }
+.data-sidebar .level-card dl { font-size: 0.8rem; column-gap: 0.5rem; }
+/* What a setting does is in the tooltip of its name here, and for screen readers. */
+.data-sidebar .settings-grid { grid-template-columns: 1fr 1fr; gap: 0.15rem 0.5rem; }
+.data-sidebar .settings-grid > .row-label { grid-column: 1 / -1; }
+.data-sidebar .settings-grid > .column-title:first-child, .data-sidebar .settings-grid .help { display: none; }
+.data-sidebar .settings-grid label { font-size: 0.8rem; font-weight: 400; }
 
 .drop-zone {
   display: flex;
@@ -317,8 +335,7 @@ caption { text-align: left; }
 .level-card { background: var(--surface); border: 1px solid var(--border); border-radius: 0.6rem; padding: 0.6rem 1rem; }
 .level-card h3 { margin-top: 0; }
 .level-card dl { display: grid; grid-template-columns: auto 1fr; gap: 0.1rem 0.75rem; margin: 0; font-size: 0.9rem; }
-#tic-canvas { height: 14rem; }
-.next-steps { display: flex; flex-wrap: wrap; gap: 0.75rem; }
+#tic-canvas { height: 9rem; }
 
 .settings-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 0.75rem; margin: 0.5rem 0; }
 .presets [aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); font-weight: 700; }
@@ -414,10 +431,10 @@ dialog::backdrop { background: rgb(0 0 0 / 55%); }
   #panel-data { display: flex; flex-direction: column; }
   .data-bench { flex: 1 1 0; min-height: 24rem; }
   .data-work > * { flex: none; }
-  /* The basis is what the controls, tabs and smallest heatmap need, so that only the work area scrolls. */
-  .data-work > #compare-view { display: flex; flex-direction: column; flex: 1 0 39rem; min-height: 0; }
+  /* The basis is what the tabs and the smallest heatmap need, so that only the work area scrolls. */
+  .data-work > #compare-view { display: flex; flex-direction: column; flex: 1 0 29rem; min-height: 0; }
   #network-view, #library-view { display: flex; flex-direction: column; height: 100%; min-height: 0; }
-  #network-view > .workbench { flex: 1 1 0; min-height: 22rem; }
+  #network-view > .workarea { flex: 1 1 0; }
   #library-view > .workbench { flex: 1 1 0; min-height: 28rem; }
   .workbench { grid-template-rows: minmax(0, 1fr); }
   .sidebar { max-height: 100%; }
@@ -434,7 +451,7 @@ dialog::backdrop { background: rgb(0 0 0 / 55%); }
 }
 
 @media (max-width: 52rem) {
-  .workbench, .workbench.collapsed { grid-template-columns: minmax(0, 1fr); }
+  .workbench, .workbench.collapsed, .data-bench { grid-template-columns: minmax(0, 1fr); }
   .sidebar { max-height: 18rem; }
 }
 
