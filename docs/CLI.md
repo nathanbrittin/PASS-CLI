@@ -2,7 +2,7 @@
 
 `pass-cli` compares every spectrum of an mzML file with every other one and writes the results to files. It shares its calculations with the [website](../README.md); [Methods](../README.md#methods) describes the preprocessing and the similarity metrics.
 
-Download a binary from [Releases](https://github.com/nathanbrittin/PASS-CLI/releases), or build one with `cargo build --release -p pass-cli`.
+Download a binary from [Releases](https://github.com/nathanbrittin/pass-ms/releases), or build one with `cargo build --release -p pass-cli`.
 
 ```sh
 pass-cli                      # answer questions interactively
