@@ -1,0 +1,30 @@
+MS:1000016	scan time
+MS:1000042	intensity
+MS:1000048	gas
+MS:1000079	fourier transform ion cyclotron resonance mass spectrometer
+MS:1000084	TOF
+MS:1000127	centroid mass spectrum
+MS:1000131	number of counts
+MS:1000133	collision induced dissociation
+MS:1000188	q-tof micro
+MS:1000202	ultraFlex TOF/TOF
+MS:1000235	total ion chromatogram
+MS:1000422	high-energy collision-induced dissociation
+MS:1000500	scan m/z upper limit
+MS:1000501	scan m/z lower limit
+MS:1000526	MassLynx raw format
+MS:1000527	highest m/z value
+MS:1000528	lowest m/z value
+MS:1000562	ABI WIFF file
+MS:1000563	Thermo RAW file
+MS:1000563	Xcalibur RAW file
+MS:1000564	PSI mzData file
+MS:1000566	ISB mzXML file
+MS:1000567	Bruker/Agilent YEP file
+MS:1000590	contact organization
+MS:1000615	ProteoWizard
+MS:1000633	possible charge
+MS:1000810	mass chromatogram
+MS:1000815	Bruker BAF file
+MS:1000829	isolation window upper  offset
+MS:1001879	offset voltage

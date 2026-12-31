@@ -2,7 +2,7 @@ use flate2::{write::GzEncoder, Compression};
 use mzdata::spectrum::{bindata::BinaryCompressionType, ArrayType, BinaryDataArrayType, DataArray};
 use pass_core::{
     features::find,
-    input::{read_peaks, ReadStats},
+    input::{read_peaks, read_run, ReadStats},
     preprocess::load_with_raw,
     Error, Params, RawSpectrum,
 };
@@ -318,6 +318,36 @@ fn rejects_truncated_input() {
     let compressed = gzip(xml.as_bytes());
     format_message(&compressed[..compressed.len() - 4]);
     format_message(&compressed[..compressed.len() / 2]);
+}
+
+#[test]
+fn a_cut_mzml_gives_back_only_whole_spectra() {
+    let spectra = [
+        spectrum("scan=1", 1, "", &peaks(&[100.0, 200.0], &[1.0, 2.0])),
+        spectrum("scan=2", 1, "", &peaks(&[110.0, 210.0], &[3.0, 4.0])),
+        spectrum("scan=3", 1, "", &peaks(&[120.0, 220.0], &[5.0, 6.0])),
+    ];
+    let xml = document(&spectra);
+    let partly = |bytes: &[u8]| {
+        let mut read = Vec::new();
+        let info = read_run(Cursor::new(bytes), true, &mut |s| {
+            read.push(format!("{s:?}"));
+            Ok(())
+        });
+        info.map(|info| (read, info.cut.is_some()))
+    };
+    let (whole, _) = partly(xml.as_bytes()).unwrap();
+    for (file, step) in [(xml.clone().into_bytes(), 1), (gzip(xml.as_bytes()), 1)] {
+        let mut recovered = 0;
+        for end in (0..file.len()).step_by(step) {
+            if let Ok((read, cut)) = partly(&file[..end]) {
+                assert_eq!(read[..], whole[..read.len()], "cut at {end}");
+                assert!(cut || read.len() == whole.len(), "cut at {end}");
+                recovered = recovered.max(read.len());
+            }
+        }
+        assert_eq!(recovered, 3);
+    }
 }
 
 #[test]

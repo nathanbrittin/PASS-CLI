@@ -1,0 +1,25 @@
+# Vendored: mzLab (MIT, ../LICENSE), crates/mzlab-parquet of https://github.com/mzCommons/mzlab at
+# commit 92ced82a3002f37ddd6eea2467a621cdf421ee8b. Sources unchanged except where marked `PASS:`;
+# tests, examples and dev-dependencies are left out, the workspace fields are written out, and flate2 uses PASS's backend.
+[package]
+name = "mzlab-parquet"
+description = "A minimal Apache Parquet reader and writer (no Arrow, no C library): footer, schema, pages, the common encodings and codecs, record levels. Written from the Parquet format specification for mzPeak"
+version = "1.4.3"
+edition = "2024"
+rust-version = "1.97"
+publish = false
+autoexamples = false
+autotests = false
+license = "MIT"
+
+[features]
+# zstd pages (ruzstd, pure Rust) and gzip pages (flate2): both on by default; a build for a tiny module can turn them off and gets `Error::Unsupported` for those pages
+default = ["zstd", "gzip"]
+zstd = ["dep:ruzstd"]
+gzip = ["dep:flate2"]
+# the writer (`write`), with gzip pages
+write = ["gzip"]
+
+[dependencies]
+ruzstd = { version = "0.9", optional = true, default-features = false, features = ["std"] }
+flate2 = { version = "1", optional = true, default-features = false, features = ["rust_backend"] }

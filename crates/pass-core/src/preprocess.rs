@@ -12,9 +12,10 @@
 use crate::features::BlankRun;
 use crate::raw::RawStore;
 use crate::similarity::within;
-use crate::{input, Error, Params, PrecursorRemoval, RawSpectrum, Result, SpectrumMeta, SpectrumSet, Tolerance};
+use crate::{
+    input::RunSource, Error, Params, PrecursorRemoval, RawSpectrum, Result, SpectrumMeta, SpectrumSet, Tolerance,
+};
 use serde::Serialize;
-use std::io::{Read, Seek};
 
 /// Below this many spectra, "present in a fraction of the run" means nothing.
 const MIN_BACKGROUND_SPECTRA: usize = 10;
@@ -265,13 +266,13 @@ impl Preparer {
 }
 
 /// Validate `params`, read and prepare a run, with an optional blank run.
-pub fn load<R: Read + Seek, B: Read + Seek>(reader: R, blank: Option<B>, params: &Params) -> Result<Dataset> {
+pub fn load<R: RunSource, B: RunSource>(reader: R, blank: Option<B>, params: &Params) -> Result<Dataset> {
     load_into(reader, blank, params, None)
 }
 
 /// As [`load`], also keeping every unprocessed spectrum of the run and, with a
 /// blank, what [`crate::features::find`] compares of its raw MS1 spectra.
-pub fn load_with_raw<R: Read + Seek, B: Read + Seek>(
+pub fn load_with_raw<R: RunSource, B: RunSource>(
     reader: R,
     blank: Option<B>,
     params: &Params,
@@ -281,7 +282,7 @@ pub fn load_with_raw<R: Read + Seek, B: Read + Seek>(
     Ok((dataset, raw))
 }
 
-fn load_into<R: Read + Seek, B: Read + Seek>(
+fn load_into<R: RunSource, B: RunSource>(
     reader: R,
     blank: Option<B>,
     params: &Params,
@@ -289,7 +290,7 @@ fn load_into<R: Read + Seek, B: Read + Seek>(
 ) -> Result<Dataset> {
     params.validate().map_err(Error::InvalidParams)?;
     let mut preparer = Preparer::new(params);
-    let info = input::read_run(reader, &mut |s| {
+    let info = reader.read_into(params.read_partial, &mut |s| {
         if let Some(raw) = raw.as_deref_mut() {
             raw.push(&s)?;
         }
@@ -303,19 +304,25 @@ fn load_into<R: Read + Seek, B: Read + Seek>(
         Some(blank_reader) => {
             let mut blank_preparer = Preparer::for_blank(params);
             let mut kept = raw.as_deref().map(|raw| BlankRun::new(raw, params.ms1.tolerance));
-            input::read_run(blank_reader, &mut |s| {
-                if let Some(kept) = &mut kept {
-                    kept.push(&s)?;
-                }
-                if !s.mz.is_empty() {
-                    blank_preparer.push(s);
-                }
-                Ok(())
-            })
-            .map_err(|e| match e {
-                Error::Format(message) => Error::Format(format!("blank file: {message}")),
-                other => other,
-            })?;
+            let info = blank_reader
+                .read_into(params.read_partial, &mut |s| {
+                    if let Some(kept) = &mut kept {
+                        kept.push(&s)?;
+                    }
+                    if !s.mz.is_empty() {
+                        blank_preparer.push(s);
+                    }
+                    Ok(())
+                })
+                .map_err(|e| match e {
+                    Error::Format(message) => Error::Format(format!("blank file: {message}")),
+                    other => other,
+                })?;
+            let warnings = &mut preparer.dataset.warnings;
+            if let Some(reason) = info.cut {
+                warnings.push(format!("Only part of the blank file was read: {reason}."));
+            }
+            warnings.extend(info.notes.into_iter().map(|note| format!("Blank file: {note}")));
             if let (Some(raw), Some(kept)) = (raw.as_deref_mut(), kept) {
                 raw.blank = Some(Box::new(kept.finish()));
             }
@@ -329,6 +336,10 @@ fn load_into<R: Read + Seek, B: Read + Seek>(
     }
     let stats = info.stats;
     let warnings = &mut preparer.dataset.warnings;
+    if let Some(reason) = info.cut {
+        warnings.push(format!("Only part of this run was read: {reason}."));
+    }
+    warnings.extend(info.notes);
     if stats.empty > 0 {
         warnings.push(format!("{} spectra without peaks were skipped.", stats.empty));
     }

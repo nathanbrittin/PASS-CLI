@@ -61,7 +61,7 @@
 </ul>
 
 <h2 id="file-types">Which files open</h2>
-<p>PASS reads these formats, each also gzipped except Thermo <code>.raw</code>. It recognises them from their content, not their name.</p>
+<p>PASS reads these formats; the files, though not the vendor ones, may be gzipped. It recognises them from their content, not their name.</p>
 <div class="table-scroll" role="region" aria-label="File formats" tabindex="0">
 <table>
 <thead><tr><th scope="col">Format</th><th scope="col">Usual names</th><th scope="col">What it holds</th></tr></thead>
@@ -72,11 +72,17 @@
 <tr><th scope="row">MGF</th><td><code>.mgf</code></td><td>Peak lists, usually MS2 only. Charge, polarity and retention time only where the file gives them.</td></tr>
 <tr><th scope="row">MS1, MS2</th><td><code>.ms1</code>, <code>.ms2</code></td><td>Text peak lists of one MS level, without polarity.</td></tr>
 <tr><th scope="row">Thermo raw</th><td><code>.raw</code></td><td>Read directly, with the centroids the instrument stored.</td></tr>
+<tr><th scope="row">Bruker</th><td><code>.d</code> folder</td><td>timsTOF (TDF, TSF) and BAF. A timsTOF MS2 spectrum is summed over the frames of its precursor.</td></tr>
+<tr><th scope="row">Agilent MassHunter</th><td><code>.d</code> folder</td><td>Without ion mobility.</td></tr>
+<tr><th scope="row">Shimadzu</th><td><code>.lcd</code></td><td>Checked on Q-TOF (LCMS-9030) data only; other instruments are read with a note.</td></tr>
+<tr><th scope="row">Waters</th><td><code>.raw</code> folder</td><td>As msconvert without filters: no lock-mass correction. Ion-mobility scans are summed over drift time. SONAR runs are refused.</td></tr>
+<tr><th scope="row">SCIEX</th><td><code>.wiff</code> with <code>.wiff.scan</code></td><td>Profile spectra, centroided by PASS. Checked on TripleTOF and ZenoTOF data; ZenoTOF precursor charges are not read.</td></tr>
 </tbody>
 </table>
 </div>
-<p>A truncated or inconsistent file is refused rather than read in part. MS1 and MS2 text files do not say how long they are, so a cut in them cannot be noticed. Profile spectra are centroided by PASS, but centroiding with the vendor's algorithm during conversion is preferable.</p>
-<p>It does not read other vendors' files (<code>.d</code>, <code>.wiff</code>, <code>.lcd</code>, Waters <code>.raw</code> folders and others). Convert them with <a href="https://proteowizard.sourceforge.io/">ProteoWizard msconvert</a>:</p>
+<p>A truncated or inconsistent file is refused. For one that is cut off, the message says how many spectra are still complete and offers to read them; the run is then labelled as partial (on the command line, set <code>read_partial = true</code> under <code>[params]</code>). A Thermo <code>.raw</code> file can be recovered only if the cut is in its last tables, because the index of its scans sits near the end. MS1 and MS2 text files do not say how long they are, so a cut in them cannot be noticed. Profile spectra are centroided by PASS, but centroiding with the vendor's algorithm during conversion is preferable.</p>
+<p>Open a <code>.d</code> or Waters <code>.raw</code> folder with <strong>Choose a folder</strong>, or drop it on the page. Your browser may ask you to confirm an "upload" of the folder: the files are only read on your computer. For a SCIEX run, choose or drop the <code>.wiff</code> and <code>.wiff.scan</code> together. Targeted (prm-PASEF or MRM) timsTOF runs, Agilent ion-mobility runs, Waters SONAR runs, runs that hold only chromatograms (MRM) and SCIEX <code>.wiff2</code> files are refused.</p>
+<p>Files PASS does not read can be converted with <a href="https://proteowizard.sourceforge.io/">ProteoWizard msconvert</a>:</p>
 <pre><code>msconvert input --mzML --filter "peakPicking vendor msLevel=1-"</code></pre>
 <p>Unpack archives such as <code>.zip</code> first. PASS analyses one run at a time.</p>
 

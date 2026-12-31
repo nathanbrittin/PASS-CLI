@@ -81,8 +81,10 @@
     <noscript><p class="notice error">PASS needs JavaScript and WebAssembly to run.</p></noscript>
     <div id="error" class="notice error" role="alert" hidden>
       <p id="error-text"></p>
+      <button type="button" id="error-partial" class="small" hidden>Read what can be recovered</button>
       <button type="button" id="error-close" class="ghost">Dismiss</button>
     </div>
+    <p id="partial-note" class="notice warn prominent" role="status" hidden></p>
     <p id="settings-stale" class="notice warn" role="status" hidden>
       Settings or the blank have changed since the file was read.
       <button type="button" id="reload" class="small">Read the file again</button>
@@ -136,28 +138,30 @@
         </div>
         <p class="lede">See which spectra in your run look alike. PASS compares every spectrum with every other, groups similar ones into a network, and can suggest candidate names from a spectral library.</p>
         <label id="drop-zone" class="drop-zone">
-          <input type="file" id="file" class="sr-only" accept=".mzml,.mzxml,.mzdata,.xml,.cdf,.mgf,.ms1,.ms2,.raw,.gz">
+          <input type="file" id="file" class="sr-only" multiple accept=".mzml,.mzxml,.mzdata,.xml,.cdf,.mgf,.ms1,.ms2,.raw,.gz,.lcd,.wiff,.scan,.wiff2">
           <span class="drop-title">Drop a run here</span>
-          <span class="drop-sub">mzML, mzXML, mzData, netCDF, MGF, MS1, MS2 (also gzipped) or Thermo .raw — or click to choose</span>
+          <span class="drop-sub">mzML, mzXML, mzData, netCDF, MGF, MS1, MS2 (also gzipped), Thermo .raw, Shimadzu .lcd, SCIEX .wiff with its .wiff.scan, or a Bruker, Agilent or Waters folder — or click to choose a file</span>
           <span id="file-name" class="drop-file"></span>
         </label>
         <div class="start-row">
           <div class="field">
             <label for="blank">Blank run (optional)</label>
-            <input type="file" id="blank" accept=".mzml,.mzxml,.mzdata,.xml,.cdf,.mgf,.ms1,.ms2,.raw,.gz" aria-describedby="blank-help">
+            <input type="file" id="blank" accept=".mzml,.mzxml,.mzdata,.xml,.cdf,.mgf,.ms1,.ms2,.raw,.gz,.lcd" aria-describedby="blank-help">
             <span id="blank-help" class="help">Removes MS1 ions that are also present in this blank.</span>
             <button type="button" id="blank-clear" class="ghost small" hidden>Remove blank</button>
           </div>
           <div class="start-actions">
             <button type="button" id="load" class="primary" disabled>Analyze file</button>
+            <input type="file" id="folder" webkitdirectory hidden>
+            <button type="button" id="folder-choose">Choose a folder</button>
             <button type="button" id="example" disabled>Try an example</button>
           </div>
         </div>
         <p class="help">No file at hand? The example is a small made-up run with a few groups of related compounds.</p>
         <p id="file-note" class="notice warn" role="status" hidden></p>
         <details>
-          <summary>Have a Bruker, Agilent, Sciex, Waters or Shimadzu file?</summary>
-          <p>Thermo <code>.raw</code> files open directly. Convert other vendors' files (<code>.d</code>, <code>.wiff</code>, <code>.lcd</code>, Waters <code>.raw</code> folders) to mzML with <a href="https://proteowizard.sourceforge.io/" rel="noopener noreferrer" target="_blank">ProteoWizard msconvert</a>, using the vendor's peak picking:</p>
+          <summary>Have a SCIEX, Waters or Shimadzu file?</summary>
+          <p>Shimadzu <code>.lcd</code> files open directly, as do Waters <code>.raw</code> folders (<strong>Choose a folder</strong>, or drop the folder) and SCIEX runs (choose or drop the <code>.wiff</code> and <code>.wiff.scan</code> together). What PASS does not read, such as <code>.wiff2</code> files, can be converted to mzML with <a href="https://proteowizard.sourceforge.io/" rel="noopener noreferrer" target="_blank">ProteoWizard msconvert</a>, using the vendor's peak picking:</p>
           <pre class="cite">msconvert input --mzML --filter "peakPicking vendor msLevel=1-"</pre>
         </details>
         <p class="privacy"><strong>Your files stay on this computer.</strong> They are read and analysed inside your browser; files and their names are never uploaded.</p>

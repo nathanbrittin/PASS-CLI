@@ -3,8 +3,12 @@
 ## Unreleased
 
 ### Added
+- Comparing a large run that would take over a minute now says how long first, and offers to keep only the 50 or 25 strongest peaks per spectrum.
+- A file that is cut off can be read as far as it is complete, on request: the refusal says how many spectra that is, and the run is labelled as partial. A `.raw` file cut in its last tables keeps every peak; one cut before its scan index cannot be recovered.
 - Runs can be mzXML, mzData, ANDI-MS netCDF (`.cdf`), MGF, MS1 or MS2 files as well as mzML, on the website and the command line.
 - Thermo `.raw` files open directly, without conversion.
+- Bruker (timsTOF and BAF) and Agilent MassHunter `.d` folders open directly: choose or drop the folder on the website, give its path on the command line. Targeted timsTOF runs and Agilent ion-mobility runs are refused.
+- Shimadzu `.lcd` files, Waters `.raw` folders and SCIEX `.wiff` with `.wiff.scan` open directly (choose or drop both SCIEX files together). Shimadzu is checked on Q-TOF data only. SCIEX `.wiff2`, Waters SONAR and chromatogram-only (MRM) runs are refused.
 - A citation file, a link preview and a "page not found" page.
 - On phones, all tabs of the Data tab are visible and the plot help describes touch.
 - Enveda-180 as a preloaded library: 245,883 spectra of about 171,000 synthetic screening compounds.
@@ -13,10 +17,12 @@
 - Compounds found in PubChem can be ticked as possible structures of the ion, one or several. The Features tab lists them with their structures, and has a column and a filter for them; they are in its CSV file, the run report and the session file.
 
 ### Changed
+- Comparing spectra is several times faster, with identical scores: a run of 38,254 MS2 spectra that took 12½ minutes in the browser now takes about 70 seconds on the same 4-core computer.
 - The website moves to https://passms.org and the repository is renamed from PASS-CLI to pass-ms. The command-line program keeps its name, `pass-cli`.
 - The plot takes the Data tab. All controls, lists and the run overview are closed sections of one column on the left, which can be hidden, and which changes with the view shown.
 
 ### Fixed
+- netCDF files whose per-scan point counts are larger than the space between scan starts gave each scan points of the following ones. The scan starts are now used, with a warning.
 - Matches of a modified metric are called analogues only when the precursor m/z differs from the library's by more than the MS1 tolerance. The others are candidates like those of an ordinary search, with their mass error, and count as candidate compounds on the Features tab.
 
 ## 3.0.0

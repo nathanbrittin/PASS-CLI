@@ -38,6 +38,15 @@ const select = (options) => h('select', {}, ...options.map(([value, text]) => h(
 
 const number = (attributes) => h('input', { type: 'number', inputmode: 'decimal', step: 'any', ...attributes });
 
+/** Runs with fewer spectra finish soon enough to start unasked. */
+const ASK_FROM_SPECTRA = 6000;
+const ASK_FROM_SECONDS = 60;
+
+/** A rough time, as it is an estimate. */
+const duration = (seconds) => (seconds < 90
+  ? `about ${Math.max(5, Math.round(seconds / 5) * 5)} s`
+  : `about ${Math.round(seconds / 60)} min`);
+
 const button = (text, label, action) => {
   const element = h('button', { type: 'button', 'aria-label': label }, text);
   element.addEventListener('click', action);
@@ -52,8 +61,11 @@ export class CompareView {
    * the network is to be built in `networkRoot`, `networkControls` and `networkTools`.
    * The results go into `root`, the controls into the sidebar part `controls`.
    */
-  constructor({ root, controls, engine, runTask, mirror, onError, onAnalysis, onNetwork }) {
+  constructor({ root, controls, engine, runTask, mirror, onError, onAnalysis, onNetwork, onFewerPeaks }) {
     this.onNetwork = onNetwork;
+    this.onFewerPeaks = onFewerPeaks;
+    /** Long comparisons the user has already decided about, see `askIfLong`. */
+    this.decided = new Set();
     this.engine = engine;
     this.runTask = runTask;
     this.mirror = mirror;
@@ -286,7 +298,8 @@ export class CompareView {
       applyView(chosen);
     };
     pairs.addEventListener('change', () => this.markThreshold());
-    return [this.placeholder, this.results];
+    this.question = h('div', { class: 'compare-question', role: 'group', 'aria-label': 'Long comparison', hidden: true });
+    return [this.placeholder, this.question, this.results];
   }
 
   /** Whether the Network view is the one in front. */
@@ -343,6 +356,7 @@ export class CompareView {
     this.mirror.close();
     this.showView(this.heatmapTab);
     this.results.hidden = true;
+    this.question.hidden = true;
     this.viewControls.hidden = true;
     this.comparison.note.textContent = '';
     this.checkStale();
@@ -446,6 +460,9 @@ export class CompareView {
       return;
     }
     await this.lutReady;
+    this.question.hidden = true;
+    if (await this.askIfLong(request)) return;
+    if (this.dataset !== dataset) return;
     let analysis;
     const done = await this.runTask('Scoring spectrum pairs', async () => {
       analysis = await this.engine.analyze(request);
@@ -459,6 +476,55 @@ export class CompareView {
     usage.feature('compare');
     if (request.order === 'cluster') usage.feature('cluster-order');
     this.showResults(analysis, request);
+  }
+
+  /**
+   * For a comparison that would take over a minute, say how long, offer faster
+   * ones and return true: the user's choice starts the work.
+   */
+  async askIfLong(request) {
+    const { dataset } = this;
+    const { n, peaks } = dataset.levels[request.level];
+    const key = `${dataset.fileName}/${n}/${request.level}/${request.metric}/${request.order}`;
+    if (n < ASK_FROM_SPECTRA || this.decided.has(key)) return false;
+    const mean = peaks.reduce((sum, count) => sum + count, 0) / n;
+    const topN = [50, 25].filter((top) => mean > 1.2 * top);
+    let seconds;
+    const done = await this.runTask('Estimating the time', async () => {
+      seconds = await this.engine.estimate(request, topN);
+    });
+    // Cancelled, or no estimate: do not start what may be a long run unasked.
+    if (!done) return true;
+    if (this.dataset !== dataset || seconds[0] <= ASK_FROM_SECONDS) return false;
+
+    const choose = (act) => () => {
+      this.decided.add(key);
+      this.question.hidden = true;
+      act();
+    };
+    const all = button(`Compare all peaks (${duration(seconds[0])})`, null, choose(() => this.run()));
+    const fewer = topN.flatMap((top, i) => (seconds[i + 1] < 0.8 * seconds[0]
+      ? [button(`Keep the ${top} strongest peaks (${duration(seconds[i + 1])})`, null,
+        choose(() => this.onFewerPeaks(request.level, top)))]
+      : []));
+    (fewer[0] ?? all).className = 'primary';
+    const later = button('Not now', null, () => {
+      this.question.hidden = true;
+      this.placeholder.hidden = Boolean(this.analysis);
+    });
+    this.question.replaceChildren(
+      h('h3', {}, `Comparing these ${formatCount(n)} spectra will take ${duration(seconds[0])}`),
+      h('p', {}, `They have ${formatCount(Math.round(mean))} peaks on average. You can start now, or first drop the weakest peaks.`),
+      h('div', { class: 'compare-choices' }, ...fewer, all, later),
+      fewer.length
+        ? h('p', { class: 'help' }, 'Keeping fewer peaks reads the file again and also applies to library search. '
+          + 'On a test run of 38,000 spectra, 50 peaks kept 98% of the network links and 25 kept 96%; '
+          + 'raising the intensity threshold instead lost more links for the same time saved.')
+        : '');
+    // Results already on screen stay there.
+    this.placeholder.hidden = true;
+    this.question.hidden = false;
+    return true;
   }
 
   showResults(analysis, request) {

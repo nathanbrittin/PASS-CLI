@@ -6,7 +6,10 @@
 
 use super::Output;
 use crate::{Error, RawSpectrum, Result};
-use std::{collections::HashMap, io::Read};
+use std::{
+    collections::HashMap,
+    io::{ErrorKind, Read},
+};
 
 const DIMENSIONS: u32 = 0x0a;
 const VARIABLES: u32 = 0x0b;
@@ -233,6 +236,17 @@ impl<'a> File<'a> {
             .collect()
     }
 
+    /// How many values of `variable` lie inside the file.
+    fn stored(&self, variable: &Variable) -> Result<usize> {
+        let room = self
+            .data
+            .len()
+            .checked_sub(variable.begin.saturating_add(size(variable.kind)?));
+        Ok(room
+            .map_or(0, |room| room / variable.stride.max(1) + 1)
+            .min(variable.len))
+    }
+
     fn column(&self, name: &str) -> Result<Vec<f64>> {
         let variable = self.variable(name).ok_or_else(|| {
             Error::Format(format!(
@@ -243,9 +257,14 @@ impl<'a> File<'a> {
     }
 }
 
-pub(super) fn read(mut input: impl Read, output: &mut Output) -> Result<()> {
+pub(super) fn read(mut input: impl Read, output: &mut Output) -> Result<Option<String>> {
     let mut data = Vec::new();
-    input.read_to_end(&mut data)?;
+    // A gzip file that is cut still hands over what it holds; the caller reports it.
+    if let Err(error) = input.read_to_end(&mut data) {
+        if error.kind() != ErrorKind::UnexpectedEof {
+            return Err(error.into());
+        }
+    }
     let file = File::parse(&data)?;
 
     let points = file.column("point_count")?;
@@ -289,18 +308,37 @@ pub(super) fn read(mut input: impl Read, output: &mut Output) -> Result<()> {
         (!text.is_empty()).then_some(text)
     });
 
+    // The header declares this many points; a cut file holds fewer.
+    let declared = mz.len.min(intensity.len);
+    let stored = declared.min(file.stored(mz)?).min(file.stored(intensity)?);
+    // Some programs drop points and keep the old counts, which then run into the
+    // next scan. Where that scan starts is what bounds this one.
+    let gap = |index: usize| {
+        let next = starts.get(index + 1).map_or(declared as f64, |&next| next);
+        (next >= starts[index]).then(|| next - starts[index])
+    };
+    let stale = (0..points.len().saturating_sub(1)).any(|i| gap(i).is_some_and(|gap| points[i] > gap));
+    if stale {
+        output.notes.push(
+            "This netCDF file states more points per scan than lie between the scan starts, as when a program removed points and kept the old counts. Each scan was read up to the start of the next."
+                .to_owned(),
+        );
+    }
+    let mut lost = 0u32;
+
     for (index, ((&count, &start), &time)) in points.iter().zip(&starts).zip(&times).enumerate() {
         // Negative counts and offsets saturate to zero and are caught as damage.
         if count < 0.0 || start < 0.0 {
             return Err(damaged());
         }
+        let count = match gap(index) {
+            Some(gap) if stale => count.min(gap),
+            _ => count,
+        };
         let (start, count) = (start as usize, count as usize);
-        if start.saturating_add(count) > mz.len.min(intensity.len) {
-            return Err(Error::Format(format!(
-                "the netCDF file is incomplete: scan {} of {} points past the end of its data",
-                index + 1,
-                points.len()
-            )));
+        if start.saturating_add(count) > stored {
+            lost += 1;
+            continue;
         }
         let scan = numbers
             .as_ref()
@@ -328,5 +366,10 @@ pub(super) fn read(mut input: impl Read, output: &mut Output) -> Result<()> {
             ..Default::default()
         })?;
     }
-    Ok(())
+    Ok((lost > 0).then(|| {
+        format!(
+            "the netCDF file is incomplete: {lost} of {} scans point past the end of its data",
+            points.len()
+        )
+    }))
 }

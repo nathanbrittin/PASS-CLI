@@ -23,7 +23,11 @@ const STAGES = {
   read: 'Reading file', score: 'Scoring spectrum pairs', cluster: 'Clustering', search: 'Searching library', export: 'Writing export',
 };
 /** Vendor formats people commonly try, which msconvert turns into mzML. */
-const CONVERTIBLE = /\.(raw|d|wiff2?|lcd|qgd|baf|tdf|yep)$/i;
+const CONVERTIBLE = /\.(qgd|yep)$/i;
+/** Files of a Bruker or Agilent run, which is the whole `.d` folder. */
+const IN_D_FOLDER = /\.(d|baf|tdf|tdf_bin|tsf|tsf_bin)$/i;
+/** Files of a Waters run, which is the whole `.raw` folder. */
+const IN_RAW_FOLDER = /^(_func\d+\.(dat|idx|sts|cdt)|_functns\.inf|_header\.txt|_extern\.inf)$/i;
 /** MS2 tolerances offered as one-click presets. */
 const MS2_PRESETS = {
   high: { 'ms2.tolerance.da': 0.01, 'ms2.tolerance.ppm': 10 },
@@ -83,6 +87,7 @@ let stage = '';
 function showError(error) {
   console.warn(error);
   $('#error-text').textContent = error?.message || String(error);
+  $('#error-partial').hidden = true;
   $('#error').hidden = false;
   $('#error').scrollIntoView({ block: 'nearest' });
 }
@@ -122,6 +127,7 @@ function updateControls() {
   $('#session-apply').disabled = !ready;
   elements.openAnother.disabled = state.busy;
   elements.file.disabled = state.busy;
+  $('#folder-choose').disabled = state.busy;
   elements.blank.disabled = state.busy;
   const compared = Boolean(compare?.current());
   for (const button of document.querySelectorAll('[data-export], [data-figure]')) button.disabled = working || !compared;
@@ -234,27 +240,94 @@ function unsupported(name) {
   if (LIBRARY_FILE.test(name)) {
     return `"${name}" is a spectral library. Open a run first, then load the library in the Annotate tab.`;
   }
+  if (IN_D_FOLDER.test(name)) {
+    return `"${name}" belongs to a .d folder. Use "Choose a folder", or drop the whole folder.`;
+  }
+  if (IN_RAW_FOLDER.test(name)) {
+    return `"${name}" belongs to a Waters .raw folder. Use "Choose a folder", or drop the whole folder.`;
+  }
+  if (/\.wiff2$/i.test(name)) {
+    return `PASS does not read "${name}": .wiff2 files are encrypted. Choose or drop the .wiff and .wiff.scan of the run together, or convert it to mzML with ProteoWizard msconvert:\n${convert}`;
+  }
+  if (/\.wiff(\.scan)?$/i.test(name)) {
+    const wiff = name.replace(/\.scan$/i, '');
+    return `A SCIEX run is two files. Choose or drop "${wiff}" and "${wiff}.scan" together.`;
+  }
   if (CONVERTIBLE.test(name)) {
     return `PASS does not read "${name}". Convert it to mzML with ProteoWizard msconvert:\n${convert}`;
   }
   if (/\.(zip|7z|rar|tar|tgz)(\.gz)?$/i.test(name)) {
     return `"${name}" is an archive. Unpack it and choose the file inside.`;
   }
-  return `"${name}" is not a format PASS reads: mzML, mzXML, mzData, netCDF (.cdf), MGF, MS1 or MS2, also gzipped, or Thermo .raw. Other vendor files can be converted with ProteoWizard msconvert:\n${convert}`;
+  return `"${name}" is not a format PASS reads: mzML, mzXML, mzData, netCDF (.cdf), MGF, MS1 or MS2, also gzipped, Thermo .raw, Shimadzu .lcd or SCIEX .wiff with .wiff.scan. Other vendor files can be converted with ProteoWizard msconvert:\n${convert}`;
+}
+
+/**
+ * A run that is a folder, in the shape the rest of the app expects of a file.
+ * `files` holds `{path, file}`, with paths below the folder.
+ */
+function folderRun(name, files) {
+  return {
+    name,
+    size: files.reduce((sum, { file }) => sum + file.size, 0),
+    lastModified: files.reduce((latest, { file }) => Math.max(latest, file.lastModified), 0),
+    files,
+  };
+}
+
+function setFolder(run) {
+  clearError();
+  if (!run.files.length) {
+    showError(new Error(`The folder "${run.name}" is empty.`));
+    return;
+  }
+  $('#file-note').hidden = true;
+  state.file = run;
+  $('#file-name').textContent = run.name;
+  updateControls();
+}
+
+/** The files below a dropped folder. */
+async function folderEntries(directory, below = '') {
+  const reader = directory.createReader();
+  const found = [];
+  // `readEntries` returns a part of the folder each time, and nothing at the end.
+  for (;;) {
+    const entries = await new Promise((resolve, reject) => reader.readEntries(resolve, reject));
+    if (!entries.length) return found;
+    for (const entry of entries) {
+      const path = `${below}${entry.name}`;
+      if (entry.isDirectory) found.push(...await folderEntries(entry, `${path}/`));
+      else found.push({ path, file: await new Promise((resolve, reject) => entry.file(resolve, reject)) });
+    }
+  }
+}
+
+/** The first SCIEX run among `files`, as the two files of one run; `null` without a `.wiff` and its `.wiff.scan`. */
+function sciexRun(files) {
+  for (const wiff of files) {
+    if (!/\.wiff$/i.test(wiff.name)) continue;
+    const partner = `${wiff.name}.scan`.toLowerCase();
+    const scan = files.find(({ name }) => name.toLowerCase() === partner);
+    if (scan) return folderRun(wiff.name, [wiff, scan].map((file) => ({ path: file.name, file })));
+  }
+  return null;
 }
 
 /** Take the first run of the files offered, and explain about the rest. */
 function setFiles(files) {
   clearError();
-  const file = files.find((candidate) => RUN_FILE.test(candidate.name)) ?? null;
+  const pair = sciexRun(files);
+  const file = pair ?? files.find((candidate) => RUN_FILE.test(candidate.name)) ?? null;
   if (!file && files.length) {
     showError(new Error(files.slice(0, 3).map(({ name }) => unsupported(name)).join('\n\n')));
   }
+  const used = pair ? 2 : 1;
   const note = $('#file-note');
-  note.hidden = !file || files.length < 2;
+  note.hidden = !file || files.length <= used;
   note.textContent = note.hidden
     ? ''
-    : `PASS analyses one run at a time. Using "${file.name}"; other files ignored: ${formatCount(files.length - 1)}.`;
+    : `PASS analyses one run at a time. Using "${file.name}"; other files ignored: ${formatCount(files.length - used)}.`;
   state.file = file;
   $('#file-name').textContent = file ? file.name : '';
   updateControls();
@@ -283,8 +356,9 @@ function chooseBlank(file) {
 function updateStale() {
   const loaded = state.loaded;
   const params = settings.validate();
+  const wanted = loaded && readParams(loaded.file);
   $('#settings-stale').hidden = !loaded
-    || (loaded.blank === state.blank && (!params || JSON.stringify(params) === JSON.stringify(loaded.params)));
+    || (loaded.blank === state.blank && (!wanted || JSON.stringify(wanted) === JSON.stringify(loaded.params)));
   for (const button of document.querySelectorAll('[data-preset]')) {
     button.setAttribute('aria-pressed', String(Boolean(settings.defaults) && settings.matches(MS2_PRESETS[button.dataset.preset])));
   }
@@ -292,6 +366,13 @@ function updateStale() {
   const unchanged = loaded && !state.choosing ? 'defaults' : 'defaults suit high-resolution MS2; open for ion trap';
   $('#settings-state').textContent = !params ? 'needs correction'
     : JSON.stringify(params) === state.defaultParams ? unchanged : 'changed';
+}
+
+/** The settings `file` is read with, or null if one is invalid. A cut file read on request stays so. */
+function readParams(file) {
+  const params = settings.validate();
+  if (params && state.partial === file) params.read_partial = true;
+  return params;
 }
 
 /** Six significant digits hide the f32 round-off of the parameters. */
@@ -318,7 +399,7 @@ function updateResolutionWarning() {
 
 /** The category of a failed load for usage statistics; the message itself is never sent. */
 function loadOutcome({ message }) {
-  if (/truncated|is incomplete:|closing <\/mzml>/i.test(message)) return 'truncated';
+  if (/truncated|is incomplete:|is cut off|closing <\/mzml>/i.test(message)) return 'truncated';
   if (/(out of|not enough) memory/i.test(message)) return 'out_of_memory';
   if (/invalid input file|damaged|file is empty/i.test(message)) return 'bad_file';
   return 'other';
@@ -336,7 +417,7 @@ function resetCarriedTolerance(file) {
 
 async function load(file, blank) {
   resetCarriedTolerance(file);
-  const params = settings.validate();
+  const params = readParams(file);
   if (!params) {
     showTab('data');
     $('#settings-card').open = true;
@@ -345,12 +426,14 @@ async function load(file, blank) {
     return;
   }
   let dataset;
+  let failure;
   const count = file !== state.example && !state.counted.has(file);
   // The previous run stays on screen, and in the engine, until this one is read.
   const done = await runTask('Reading file', async () => {
     try {
       dataset = await state.engine.load(file, blank ? { params, blank } : { params });
     } catch (error) {
+      failure = error;
       // A damaged blank is not a failure of the run that would be reported.
       if (count && error.name !== 'AbortError' && !error.message.includes('blank file')) {
         usage.load({ outcome: loadOutcome(error), sizeBytes: file.size, gzip: /\.gz$/i.test(file.name) });
@@ -358,7 +441,18 @@ async function load(file, blank) {
       throw error;
     }
   });
-  if (!done) return;
+  if (!done) {
+    // A cut file is read only when asked for; the error says how much it still holds.
+    if (failure?.message.includes('can still be read')) {
+      const button = $('#error-partial');
+      button.hidden = false;
+      button.onclick = () => {
+        state.partial = file;
+        load(file, blank);
+      };
+    }
+    return;
+  }
   if (count) {
     state.counted.add(file);
     const { ms1, ms2, compressed, profile, polarity, instrument } = dataset.run;
@@ -443,7 +537,7 @@ async function resumeSession(force = false) {
       + 'its candidates and review marks may land on the wrong spectra.', { apply: true });
     return;
   }
-  const params = settings.validate();
+  const params = readParams(loaded.file);
   if (params && JSON.stringify(params) !== JSON.stringify(loaded.params)) {
     // `load` comes back here once the run is read with these settings.
     await load(loaded.file, state.blank);
@@ -633,6 +727,10 @@ function showOverview() {
   $('#warnings').open = false;
   $('#warnings-title').textContent = warnings.length === 1 ? '1 warning' : `${formatCount(warnings.length)} warnings`;
   $('#warnings-list').replaceChildren(...warnings.map((warning) => h('li', {}, warning)));
+  // A run that is only partly there must not look like a whole one.
+  const partly = dataset.warnings.filter((warning) => warning.startsWith('Only part of'));
+  $('#partial-note').hidden = !partly.length;
+  $('#partial-note').textContent = partly.join(' ');
 
   $('#settings-card').open = false;
 }
@@ -647,6 +745,12 @@ function onAnalysis(analysis, levelInfo, lut, params) {
   if (compare.showsNetwork()) network.compute();
 }
 
+/** The user chose a faster comparison: read the run again with fewer peaks. */
+function onFewerPeaks(level, topN) {
+  settings.assign({ [`ms${level}.top_n`]: topN });
+  load(state.loaded.file, state.blank);
+}
+
 /** The Network view of the comparison came to the front. */
 function onNetwork() {
   usage.feature('network');
@@ -655,6 +759,16 @@ function onNetwork() {
 
 function setupFiles() {
   elements.file.addEventListener('change', () => setFiles([...elements.file.files]));
+  const folder = $('#folder');
+  $('#folder-choose').addEventListener('click', () => folder.click());
+  folder.addEventListener('change', () => {
+    const files = [...folder.files];
+    if (!files.length) return;
+    const name = files[0].webkitRelativePath.split('/')[0];
+    setFolder(folderRun(name, files.map((file) => ({ path: file.webkitRelativePath.slice(name.length + 1), file }))));
+    folder.value = '';
+    if (state.file) elements.load.focus();
+  });
   elements.blank.addEventListener('change', () => chooseBlank(elements.blank.files[0] ?? null));
   elements.blankClear.addEventListener('click', () => {
     setBlank(null);
@@ -678,6 +792,25 @@ function setupFiles() {
     elements.drop.classList.remove('dragging');
     if (state.busy) return;
     const { files } = event.dataTransfer;
+    // Entries must be taken now: the list is emptied when the handler returns.
+    const directory = [...event.dataTransfer.items]
+      .map((item) => item.webkitGetAsEntry?.())
+      .find((entry) => entry?.isDirectory);
+    if (directory) {
+      if (blankField.contains(event.target)) {
+        showError(new Error('A folder cannot be used as the blank. Choose a single file, such as an .mzML.'));
+        return;
+      }
+      state.choosing = Boolean(state.loaded);
+      layoutData();
+      showTab('data');
+      elements.file.value = '';
+      folderEntries(directory).then((entries) => {
+        setFolder(folderRun(directory.name, entries));
+        if (state.file) elements.load.focus();
+      }, () => showError(new Error(`The folder "${directory.name}" could not be read.`)));
+      return;
+    }
     if (!files.length) {
       showError(new Error('Nothing that can be opened was dropped. Drop a run, such as an .mzML file.'));
       return;
@@ -832,6 +965,7 @@ async function start() {
     onError: showError,
     onAnalysis,
     onNetwork,
+    onFewerPeaks,
   });
   network = new NetworkView({
     root: compare.networkRoot,

@@ -1,0 +1,78 @@
+# Vendored: mzLab (MIT, ../LICENSE), crates/mzlab-core of https://github.com/mzCommons/mzlab at
+# commit 92ced82a3002f37ddd6eea2467a621cdf421ee8b. Sources unchanged except where marked `PASS:`;
+# tests, examples and dev-dependencies are left out, the workspace fields are written out, and flate2 uses PASS's backend.
+[package]
+name = "mzlab-core"
+description = "mzLab core: mzML reading, TIC/XIC and peaks (pure Rust, no native dependencies)"
+version = "1.4.3"
+edition = "2024"
+rust-version = "1.97"
+publish = false
+autoexamples = false
+autotests = false
+license = "MIT"
+
+[features]
+# the Thermo `.raw` reader (`raw`, `rawlettore`, `rawfilter`, `metodo_raw`, the `opentfraw` dependency): the engine (mzlab-wasm) leaves it off and reaches it through the `thermo` readers module
+default = ["thermo", "agilent-d", "wiff-reader", "wiff-method", "mappa-dad", "dad-analisi", "precursori", "mobility", "statcmp", "cascade-figure", "deflate64", "zip-xz"]
+thermo = ["dep:opentfraw"]
+# the Agilent `.D` reader in the registry (`readers::LETTORI`): the engine (mzlab-wasm) leaves it off and reaches it through the `agilent` readers module (`native_external`), as the Thermo reader
+agilent-d = ["precursori"]
+# the SCIEX `.wiff` reader in the registry (`readers::LETTORI`, `readers_finite::wiff_sample`): the engine (mzlab-wasm) leaves it off and reaches every `.wiff` pair through the `sciex` readers module (`native_external`)
+wiff-reader = []
+# the text of the method document of a `.wiff` (`method_wiff::from_wiff`, `from_wiff_noted`, `WiffReader::method`): the CLI, the app and the tests have it; the `sciex` readers module (under a size limit: the text is 38 kB of it) leaves it off and the page asks the `sciexmetodo` module for it at the first request (`WiffReader::method` then answers `{"defer": ...}`)
+wiff-method = []
+# `compare/1` (`statcmp`, `statcmp_plan`): `table.compare` and `mzlab-cli table compare` use it; the engine and the `rotte` module (under a size limit, no compare route) leave it off with `default-features = false`
+statcmp = []
+# the SVG of the map cascade (`api/mapcascade&fig=svg`, `mapcascade/figure.rs`): the app and the CLI have it; the engine (mzlab-wasm, at its size limit) leaves it off and answers `err.request.badValue` for `fig`
+cascade-figure = []
+# the Deflate64 entries of a `.zip` (`zipread/inflate64.rs`): the app, the CLI and the `pack` module, which unpack what a user gives; the readers modules that open a container of their format leave them off
+deflate64 = []
+# XZ entries of a .zip, only where archives are unpacked
+zip-xz = []
+# the precursor chain, activation and energy of `<precursorList>` in the mzML writer (`mzmlwrite/spectrum.rs`): the readers that fill `SpectrumExtra::precursors` turn it on; the engine and the other readers modules (under a size limit) leave it off
+precursori = []
+# the points with their ion mobility (`mzmlwrite/frame.rs`) in the mzML writer and between a readers module and the engine: the readers that fill `SpectrumExtra::frame` (bruker) and the engine turn it on; the other readers modules (under a size limit) leave it off
+mobility = []
+# variants of the readers served only by the readers module (crates/mzlab-lettori), never by the engine (mzlab-wasm leaves it off)
+estesi = []
+# the 2D map of the optical detector of a `.wiff` (`wiff/dad_map.rs`, `dad_map` of the `Lettore` trait): the engine and the desktop app serve it, the readers module (`sciex`, under a size limit) only converts and leaves it off
+mappa-dad = []
+# the analysis of the optical matrix beyond its views: peak purity (`wiff/dad_purity.rs`), the subtraction of a blank with its alignment (`dad_ops.rs`, `dad_align.rs`) and the UV-Vis slot of a feature (`uvfeat.rs`). The app and the CLI have it; the site loads it as the lazy `dad` module (crates/mzlab-raw-wasm), the engine (mzlab-wasm, at its size cap) leaves it off
+dad-analisi = ["mappa-dad"]
+# the mzML validator (`mzmlvalida`) in a `.wasm`: the `aperti` readers module turns it on (native builds always have it)
+valida = []
+# what only the SCIEX readers module needs beyond `estesi` and the other families must not carry (their .wasm is under a size limit): the `variante` method of the `Lettore` trait
+sciex = ["estesi", "wiff-reader", "uv-out", "dad-delay", "cv-extra"]
+# the `cv:` parameters of `SpectrumExtra::params` in the header text of a scan (the type of a precursor-ion or neutral-loss scan of a `.wiff`): the SCIEX module, which writes the mzML, and the engine, which reads the rows of its index from that text
+cv-extra = []
+# the optical matrix in the mzML that a readers module writes (`readers_mzml`): the families that hold UV spectra turn it on
+uv-out = []
+# the UV detector delay of a conversion (`dad_delay.rs`): the modules that write a `.wiff` or a `.raw`
+dad-delay = []
+# the read-only `.wiff` inventory and verify (`wiff/inventory.rs`, `ole/inventory.rs`) of `mzlab-cli file inventory` and of the `wiffwrite` readers module; the engine and the other readers modules leave it off
+wiffwrite = ["estesi"]
+# the indexed mzML (offsets and SHA-1 checksum) in the `.wasm` build too: the readers modules and the engine (mzlab-wasm, «Download .mzML» of `native_to_mzml`) turn it on, to write the same mzML as `mzlab-cli file convert`
+indice = []
+# the bench `raw_mzml_bench` with zlib-rs in place of miniz_oxide behind flate2 (a second build of the same bench, to compare the two on the same code)
+banco-zlib-rs = ["flate2/zlib-rs"]
+
+# the isotopes of the 44 elements beyond the core 13 of `isoscore` (`isotable.rs`): the engine (mzlab-wasm), the app and the CLI serve `api/isotope_fine` with them; the mzFinder modules (under a size limit) leave them off
+isotopi-tutti = []
+
+# the formulas of the peaks of an MS2 spectrum (`composition/annot.rs`, `annot_route.rs`): `mzlab-cli ms2 annotate`, the app and the lazy `ms2annot` module turn it on; the engine (mzlab-wasm, at its size cap) leaves it off
+ms2annot = []
+
+[dependencies]
+mzlab-picchi = { path = "../mzlab-picchi" }
+quick-xml = "0.42"
+base64 = "0.23"
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+# the inflate of the entries of a `.zip` (`zipread.rs`); already in the lock behind flate2, linked only where a `.zip` is read
+miniz_oxide = { version = "0.9", default-features = false, features = ["with-alloc"] }
+opentfraw = { path = "../../opentfraw", optional = true }
+sha1 = { version = "0.11", default-features = false }
+sha2 = { version = "0.11", default-features = false }
+# exp and ln with the same bits in the .wasm and in a native build (the system library differs in the last bit)
+libm = "0.2"
+

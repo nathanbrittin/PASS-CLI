@@ -5,14 +5,16 @@
 use crate::config::{check_output_path, extension_of, suffixed, Heatmap, ImageFormat, RunConfig};
 use crate::heatmap::{self, Figure, PLOT_PX};
 use pass_core::export::{self, MatrixFormat};
+use pass_core::input::{ByteSource, Folder, LocalFile, RunInfo, RunSource};
 use pass_core::preprocess::{self, Dataset};
 use pass_core::similarity::{weigh, Scorer, Weighted};
 use pass_core::tile::{self, Accumulator, Analysis, ReduceOptions, Tile};
-use pass_core::{color, graph, LevelParams, Metric, SpectrumSet};
+use pass_core::{color, graph, LevelParams, Metric, RawSpectrum, SpectrumSet};
 use rayon::prelude::*;
 use std::fs::File;
 use std::io::{self, BufReader, BufWriter, Write};
 use std::path::Path;
+use std::sync::Arc;
 use std::time::Instant;
 
 /// Scores per block of matrix rows held in memory.
@@ -45,18 +47,106 @@ pub fn run(config: &RunConfig) -> Result<(), String> {
     Ok(())
 }
 
+/// The run or blank at a path: a file, a vendor's folder, or a SCIEX pair.
+enum Source {
+    File(BufReader<File>),
+    Folder(Folder),
+}
+
+impl RunSource for Source {
+    fn read_into(
+        self,
+        partial: bool,
+        sink: &mut dyn FnMut(RawSpectrum) -> pass_core::Result<()>,
+    ) -> pass_core::Result<RunInfo> {
+        match self {
+            Source::File(file) => file.read_into(partial, sink),
+            Source::Folder(folder) => folder.read_into(partial, sink),
+        }
+    }
+}
+
+fn folder(path: &Path) -> io::Result<Folder> {
+    let mut files = Vec::new();
+    let mut pending = vec![path.to_path_buf()];
+    while let Some(directory) = pending.pop() {
+        for entry in std::fs::read_dir(&directory)? {
+            let entry = entry?.path();
+            if entry.is_dir() {
+                pending.push(entry);
+            } else if let Ok(inside) = entry.strip_prefix(path) {
+                let parts: Vec<_> = inside.components().map(|c| c.as_os_str().to_string_lossy()).collect();
+                let source: Arc<dyn ByteSource> = Arc::new(LocalFile::open(&entry)?);
+                files.push((parts.join("/"), source));
+            }
+        }
+    }
+    let name = path.file_name().unwrap_or(path.as_os_str());
+    Ok(Folder {
+        name: name.to_string_lossy().into_owned(),
+        files,
+    })
+}
+
+/// A `.wiff` or `.wiff.scan` path with its partner beside it, if there is one;
+/// reading says which is missing. `None` for any other path.
+fn sciex(path: &Path) -> Option<io::Result<Folder>> {
+    let name = path.file_name()?.to_string_lossy().into_owned();
+    let lower = name.to_ascii_lowercase();
+    let wiff = if lower.ends_with(".wiff") {
+        path.to_path_buf()
+    } else if lower.ends_with(".wiff.scan") {
+        path.with_extension("")
+    } else {
+        return None;
+    };
+    let mut scan = wiff.clone().into_os_string();
+    scan.push(".scan");
+    let present = [wiff, scan.into()].into_iter().filter(|p| p == path || p.is_file());
+    let files = present
+        .map(|p| {
+            let part = p.file_name().unwrap_or(p.as_os_str()).to_string_lossy().into_owned();
+            let source: Arc<dyn ByteSource> = Arc::new(LocalFile::open(&p)?);
+            Ok((part, source))
+        })
+        .collect::<io::Result<Vec<_>>>();
+    Some(files.map(|files| Folder { name, files }))
+}
+
 fn load(config: &RunConfig) -> Result<Dataset, String> {
     let open = |path: &Path| {
-        File::open(path)
-            .map(BufReader::new)
-            .map_err(|e| format!("cannot open {}: {e}", path.display()))
+        let source = if path.is_dir() {
+            folder(path).map(Source::Folder)
+        } else if let Some(pair) = sciex(path) {
+            pair.map(Source::Folder)
+        } else if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("wiff2")) {
+            return Err(format!(
+                "cannot open {}: SCIEX .wiff2 files are encrypted; give the .wiff of the run, or convert it with msconvert",
+                path.display()
+            ));
+        } else {
+            File::open(path).map(|file| Source::File(BufReader::new(file)))
+        };
+        source.map_err(|e| format!("cannot open {}: {e}", path.display()))
     };
     let input = open(&config.input)?;
     let blank = config.blank.as_deref().map(open).transpose()?;
     println!("||    Reading {}", config.input.display());
-    preprocess::load(input, blank, &config.params).map_err(|e| match &config.blank {
-        Some(blank) => format!("reading {} with blank {}: {e}", config.input.display(), blank.display()),
-        None => format!("reading {}: {e}", config.input.display()),
+    preprocess::load(input, blank, &config.params).map_err(|e| {
+        let e = e.to_string();
+        let hint = if e.ends_with("can still be read") {
+            "\nTo read them, set read_partial = true under [params] in the config."
+        } else {
+            ""
+        };
+        match &config.blank {
+            Some(blank) => format!(
+                "reading {} with blank {}: {e}{hint}",
+                config.input.display(),
+                blank.display()
+            ),
+            None => format!("reading {}: {e}{hint}", config.input.display()),
+        }
     })
 }
 

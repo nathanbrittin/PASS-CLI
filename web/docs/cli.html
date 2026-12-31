@@ -44,7 +44,7 @@
 </nav>
 
 <h2 id="install">Install</h2>
-<p>Download the program for Windows, Linux or macOS (Intel or Apple Silicon) from <a href="https://github.com/nathanbrittin/pass-ms/releases">Releases</a> and unpack it. Or build it from the source with a Rust toolchain:</p>
+<p>Download the program for Windows, Linux or macOS (Intel or Apple Silicon) from <a href="https://github.com/nathanbrittin/pass-ms/releases">Releases</a> and unpack it. Or build it from the source with a Rust toolchain (1.97 or newer):</p>
 <pre><code>cargo build --release -p pass-cli</code></pre>
 <p>The program is then in <code>target/release/</code>. On Linux, building also needs the fontconfig and FreeType development packages and <code>pkg-config</code>.</p>
 
@@ -53,7 +53,7 @@
 pass-cli --config run.toml    # run without questions
 pass-cli --help               # all settings
 pass-cli --version            # show the version</code></pre>
-<p>Input is mzML, mzXML, mzData, netCDF, MGF, MS1 or MS2, each also gzipped, or Thermo <code>.raw</code>. Relative paths are resolved against the current directory, not against the folder of the configuration file.</p>
+<p>Input is mzML, mzXML, mzData, netCDF, MGF, MS1 or MS2, each also gzipped, or a Thermo <code>.raw</code> or Shimadzu <code>.lcd</code> file, a SCIEX <code>.wiff</code> with its <code>.wiff.scan</code> beside it, or a Bruker or Agilent <code>.d</code> or Waters <code>.raw</code> folder. Relative paths are resolved against the current directory, not against the folder of the configuration file.</p>
 <h3 id="interactive">Interactive use</h3>
 <p>PASS asks for the input, an optional blank, the output file, MS1 and MS2 metrics, the tolerance, intensity filters, precursor removal, background removal, the blank fold (with a blank), network files, heatmaps and, if either of the last two is chosen, the masking of promiscuous spectra. Press Enter to accept the value in brackets. It then shows the configuration and asks before it starts.</p>
 <p class="note">The interactive questions set one tolerance for both MS1 and MS2. For ion-trap MS2 with high-resolution MS1, use a configuration file.</p>

@@ -1,7 +1,8 @@
 # Vendored: mzLab's modified copy (MIT, LICENSE-MZLAB) of OpenTFRaw 2.0.0
 # (Apache-2.0, LICENSE) from https://github.com/mzCommons/mzlab, folder
-# crates/vendor/opentfraw. Changes to OpenTFRaw: MODIFICHE-MZLAB.md. The
-# sources are unchanged from mzLab's; its examples and tests are left out.
+# crates/vendor/opentfraw. Changes to OpenTFRaw: MODIFICHE-MZLAB.md. mzLab's
+# examples and tests are left out. One change by PASS, marked `PASS:` in
+# src/reader.rs: a file cut inside its scan parameters keeps the whole records.
 [package]
 name = "opentfraw"
 version = "2.0.0"

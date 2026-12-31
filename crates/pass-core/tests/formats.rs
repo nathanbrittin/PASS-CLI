@@ -7,11 +7,67 @@ use std::io::Write;
 
 fn read(bytes: &[u8]) -> pass_core::Result<Vec<RawSpectrum>> {
     let mut spectra = Vec::new();
-    read_run(std::io::Cursor::new(bytes), &mut |s| {
+    read_run(std::io::Cursor::new(bytes), false, &mut |s| {
         spectra.push(s);
         Ok(())
     })?;
     Ok(spectra)
+}
+
+/// The spectra and why only part of the run was read, when a cut is accepted.
+fn read_partial(bytes: &[u8]) -> pass_core::Result<(Vec<RawSpectrum>, Option<String>)> {
+    let mut spectra = Vec::new();
+    let info = read_run(std::io::Cursor::new(bytes), true, &mut |s| {
+        spectra.push(s);
+        Ok(())
+    })?;
+    Ok((spectra, info.cut))
+}
+
+/// Cuts `file` at every byte. A cut file is refused, or reading it partly gives
+/// the first spectra of the whole file, each one unchanged. With `counted`, the
+/// format says how long it is, so no shorter run is ever taken for a whole one.
+fn cut_everywhere(file: &[u8], counted: bool) {
+    let shown = |spectra: &[RawSpectrum]| spectra.iter().map(|s| format!("{s:?}")).collect::<Vec<_>>();
+    let whole = shown(&read(file).unwrap());
+    let mut recovered = 0;
+    for end in 0..file.len() {
+        let strict = read(&file[..end]);
+        let Ok((spectra, cut)) = read_partial(&file[..end]) else {
+            assert!(strict.is_err(), "cut at {end}");
+            continue;
+        };
+        let spectra = shown(&spectra);
+        assert_eq!(spectra[..], whole[..spectra.len()], "cut at {end}");
+        assert_eq!(strict.is_err(), cut.is_some(), "cut at {end}");
+        if counted && cut.is_none() {
+            assert_eq!(spectra.len(), whole.len(), "cut at {end}");
+        }
+        recovered = recovered.max(cut.map_or(0, |_| spectra.len()));
+    }
+    assert!(recovered > 0, "no cut of this file gave anything back");
+}
+
+#[test]
+fn a_cut_file_gives_back_only_whole_spectra() {
+    cut_everywhere(MZXML.as_bytes(), true);
+    cut_everywhere(MGF.as_bytes(), false);
+    cut_everywhere(&netcdf([1, 2]), true);
+    let mut encoder = GzEncoder::new(Vec::new(), Compression::fast());
+    encoder.write_all(MZXML.as_bytes()).unwrap();
+    cut_everywhere(&encoder.finish().unwrap(), true);
+    assert!(
+        rejected(MGF.trim_end().strip_suffix("END IONS").unwrap().as_bytes()).ends_with("1 spectra can still be read")
+    );
+}
+
+/// Counts left unchanged by a program that removed points run into the next
+/// scan; where that scan starts is what counts.
+#[test]
+fn netcdf_stale_point_counts_do_not_borrow_from_the_next_scan() {
+    let spectra = read(&netcdf([3, 2])).unwrap();
+    assert_eq!(spectra[0].mz, [50.0]);
+    assert_eq!(spectra[1].mz, [60.0, 70.0]);
 }
 
 fn rejected(bytes: &[u8]) -> String {
@@ -139,7 +195,7 @@ fn ms1_and_ms2_text_is_recognised_and_gzip_is_undone() {
 
 /// A minimal ANDI-MS file: two scans of one and two points, with the points
 /// along the unlimited dimension, so that m/z and intensity are interleaved.
-fn netcdf() -> Vec<u8> {
+fn netcdf(counts: [i32; 2]) -> Vec<u8> {
     fn name(out: &mut Vec<u8>, text: &str) {
         out.extend((text.len() as u32).to_be_bytes());
         out.extend(text.as_bytes());
@@ -148,7 +204,7 @@ fn netcdf() -> Vec<u8> {
     let word = |out: &mut Vec<u8>, value: u32| out.extend(value.to_be_bytes());
     // name, dimension, type (4 int, 5 float), bytes of the fixed data
     let fixed: [(&str, Vec<u8>); 3] = [
-        ("point_count", [1i32, 2].iter().flat_map(|v| v.to_be_bytes()).collect()),
+        ("point_count", counts.iter().flat_map(|v| v.to_be_bytes()).collect()),
         ("scan_index", [0i32, 1].iter().flat_map(|v| v.to_be_bytes()).collect()),
         (
             "scan_acquisition_time",
@@ -204,7 +260,7 @@ fn netcdf() -> Vec<u8> {
 
 #[test]
 fn netcdf_scans_are_ms1_spectra() {
-    let spectra = read(&netcdf()).unwrap();
+    let spectra = read(&netcdf([1, 2])).unwrap();
     let [first, second] = &spectra[..] else {
         panic!("{}", spectra.len())
     };
@@ -226,14 +282,27 @@ fn reads_thermo_raw_and_refuses_a_cut_one() {
     assert_eq!(spectra.iter().filter(|s| s.ms_level == 1).count(), 14);
     assert_eq!(spectra.iter().filter(|s| s.ms_level == 2).count(), 34);
     assert!(spectra.iter().filter(|s| s.ms_level == 2).all(|s| s.precursor_mz > 0.0));
-    for cut in [100, file.len() / 2, file.len() - 2000] {
+    for cut in [100, file.len() / 2] {
         assert!(rejected(&file[..cut]).contains(".raw"), "cut at {cut}");
+        assert!(read_partial(&file[..cut]).is_err(), "cut at {cut}");
+    }
+    // Cut inside its last table, the scan parameters: every peak is still there.
+    let short = &file[..file.len() - 2000];
+    assert!(rejected(short).ends_with("48 spectra can still be read"));
+    let (partial, cut) = read_partial(short).unwrap();
+    assert!(cut.unwrap().contains("charge and monoisotopic m/z"));
+    assert_eq!(partial.len(), spectra.len());
+    for (a, b) in partial.iter().zip(&spectra) {
+        assert_eq!(
+            (&a.mz, &a.intensity, a.rt_s, a.ms_level),
+            (&b.mz, &b.intensity, b.rt_s, b.ms_level)
+        );
     }
 }
 
 #[test]
 fn netcdf_damage_is_an_error() {
-    let file = netcdf();
+    let file = netcdf([1, 2]);
     for cut in [8, 100, file.len() / 2, file.len() - 2] {
         assert!(rejected(&file[..cut]).contains("netCDF"), "cut at {cut}");
     }

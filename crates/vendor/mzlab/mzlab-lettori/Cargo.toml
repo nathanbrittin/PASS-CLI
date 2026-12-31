@@ -1,0 +1,122 @@
+# Vendored: mzLab (MIT, ../LICENSE), crates/mzlab-lettori of https://github.com/mzCommons/mzlab at
+# commit 92ced82a3002f37ddd6eea2467a621cdf421ee8b. Sources unchanged except where marked `PASS:`;
+# tests, examples and dev-dependencies are left out, the workspace fields are written out, and flate2 uses PASS's backend.
+[package]
+name = "mzlab-lettori"
+description = "The readers of vendor files, one module per family of formats: served only by the .wasm modules of the readers (loaded on demand) and by the desktop app, never by the engine"
+version = "1.4.3"
+edition = "2024"
+rust-version = "1.97"
+publish = false
+autoexamples = false
+autotests = false
+license = "MIT"
+
+# PASS: with one family of each on, mzLab leaves these unused.
+[lints.rust]
+dead_code = "allow"
+unused_mut = "allow"
+
+[features]
+# one feature per family (docs/agenti/readers-module.md); `tutte` is for the desktop app and for cargo test
+# `aperti` is every open format, one module of the page: they share the mzML reader and writer, so apart each one repeated them (docs/agenti/wasm-join.md)
+aperti = ["mzxml", "andi", "hdf5", "mzpeak"]
+# small formats rarely met, of makers without a module of their own: together, so that `aperti` and `bruker` do not grow for them; an FT-ICR run has the UV of its LC in the mzML (`uv-out`)
+misc = ["leco", "uep", "jcamp", "peaktext", "spc", "markup", "mea", "mzdb", "axima", "brukerftms", "iontof", "rare", "mzlab-core/uv-out"]
+# the runs of an LC without mass spectra that Empower, Chromeleon, Clarity and UNICORN save (docs/agenti/traces.md)
+traces = ["isodat", "totalchrom", "mzlab-core/precursori", "mzlab-core/uv-out"]
+# mzXML and mzData
+mzxml = ["mzlab-core/precursori", "mzlab-core/uv-out"]
+# the zstd decoder alone (ruzstd): the readers of the site get it as the module `zstd`, loaded only for an mzML with zstd arrays; the desktop and the CLI (`tutte`) always have it
+zstd = ["dep:ruzstd", "mzlab-parquet?/zstd"]
+andi = ["hdf5"]
+# LECO Pegasus GC time-of-flight files (.peg and .smp)
+leco = []
+# Waters UNIFI packages (.uep)
+uep = ["markup"]
+# spectra written as labelled text: `.jpf` of JEOL and JCAMP-DX
+jcamp = ["mzlab-core/precursori"]
+# spectra saved as plain text: MGF, MS2, DTA, PKL, two columns
+peaktext = ["jcamp"]
+# `.spc` of GRAMS
+spc = ["mzlab-core/precursori"]
+# GAML and AnIML, the two XML formats of analytical data
+markup = ["mzlab-core/precursori"]
+# `.mea` of the GC-IMS instruments of G.A.S.
+mea = ["mzlab-core/precursori"]
+# `.raw` of the gas chromatographs of PerkinElmer
+totalchrom = ["mzlab-core/precursori"]
+# mzDB, on the SQLite reader of `bruker` and the XML of `markup`
+mzdb = ["markup"]
+axima = []
+# `ser` or `fid` of an apex or solariX, whose spectra are computed here
+brukerftms = ["markup", "dep:libm"]
+# the minimal HDF5 reader and the formats on it (mzMLb, mz5); it reuses the mzML reader of `open`
+hdf5 = ["mzlab-core/precursori", "mzlab-core/uv-out", "mobility"]
+# mzPeak (HUPO-PSI draft 0.9, read only): a ZIP of Parquet files on the minimal Parquet reader `mzlab-parquet`; it reuses the mzML reader of `open`
+mzpeak = ["mzlab-core/precursori", "mzlab-core/uv-out", "mobility", "dep:mzlab-parquet"]
+# writes an mzML as mzPeak (`mzpeak_write`): the module `valida` of the page, the app and the CLI
+mzpeak-write = ["mzlab-core/valida", "dep:mzlab-parquet", "mzlab-parquet?/write", "dep:quick-xml", "dep:sha1", "dep:sha2"]
+# the points of an ion mobility frame with the mobility of each one (`SpectrumExtra::frame`)
+mobility = ["mzlab-core/mobility"]
+# with the UV spectra and the detector delay in the mzML it writes (`uv-out`, `dad-delay`)
+thermo = ["element", "mzlab-core/thermo", "mzlab-core/precursori", "mzlab-core/uv-out", "mzlab-core/dad-delay"]
+# the traces of the isotope-ratio instruments of Thermo (`.dxf`, `.cf`, `.did`, `.caf`, `.scn`), in the module `traces`
+isodat = []
+# and of its ICP sector field instruments (`.dat`), in `thermo` with the other reader of a `.dat`
+element = []
+# with the UV spectra of a ChemStation run in the mzML it writes (`uv-out`); `jcamp` because a `.dx` is an injection of OpenLab or a JCAMP-DX text, and the page picks the module by the name
+agilent = ["jcamp", "mzlab-core/agilent-d", "mzlab-core/mobility", "mzlab-core/uv-out"]
+sciex = ["mzlab-core/sciex", "mzlab-core/mappa-dad"]
+# the optical matrix of these runs goes in the mzML they write (`uv-out`)
+waters = ["mzlab-core/uv-out", "mzlab-core/mobility"]
+shimadzu = ["mzlab-core/uv-out"]
+# the SQLite reader is written in the crate (bruker/sqlite_min.rs); ruzstd (MIT, pure Rust) decodes the blocks of analysis.tdf_bin
+bruker = ["zstd", "mzlab-core/precursori", "mobility", "brukerbaf", "brukerflex", "brukeryep", "uimf", "t2d", "xms"]
+# the older runs of the same maker, in the same module of the page: `analysis.baf` (Q-TOF and FT-ICR)
+brukerbaf = ["mzlab-core/precursori", "mzlab-core/uv-out", "dep:libm"]
+# `fid` + `acqus`, or `.mcf` containers, the MALDI-TOFs of the flex series; the containers have the packed counts of `brukerbaf` and SQLite indexes
+brukerflex = ["brukerbaf"]
+# `.UIMF`, the ion-mobility runs of the PNNL instruments, on the SQLite reader of `bruker/`, in the same module of the page
+uimf = ["mzlab-core/precursori", "mzlab-core/mobility"]
+# `.t2d`, the spectra of the SCIEX TOF/TOFs: in the same module of the page, which has the inflate and the precursor writer the SCIEX one lacks
+t2d = ["mzlab-core/precursori"]
+# `.xms`, the triple quadrupoles of Varian and Bruker (MS Workstation), in the module of the second; `cv-extra` writes the type of a precursor or neutral loss scan as its own term
+xms = ["mzlab-core/precursori", "mzlab-core/cv-extra"]
+# `.itm`, `.ita`, `.itmx` and `.itax`, the secondary ion mass spectrometers of IONTOF
+iontof = ["mzlab-core/precursori"]
+# the small formats of `rare/`: atom probe, imaging mass cytometry, MIBIscope, NanoSIMS, the Advion expression CMS
+rare = ["markup"]
+# `Analysis.yep`, the ion traps esquire, HCT and amaZon
+brukeryep = ["brukerbaf"]
+# an mzML inside .bz2, one-entry .zip or a nested .gz (app and CLI; the site follows): bzip2-rs (MIT or Apache-2.0, pure Rust) is the bzip2 decoder
+wrapped = ["aperti", "dep:bzip2-rs"]
+tutte = ["leco", "uep", "aperti", "misc", "traces", "mzxml", "zstd", "andi", "jcamp", "peaktext", "spc", "markup", "mea", "mzdb", "totalchrom", "axima", "brukerftms", "hdf5", "mzpeak", "thermo", "isodat", "element", "agilent", "sciex", "t2d", "xms", "waters", "shimadzu", "bruker", "brukerbaf", "brukerflex", "brukeryep", "uimf", "iontof", "rare", "wrapped", "mzpeak-write"]
+# `cargo test -p mzlab-lettori` (the CI) runs the tests of every family; the .wasm modules take this crate with `default-features = false` and one family
+default = ["tutte"]
+
+[dependencies]
+# no default features: each family module carries only the readers of its own family (`thermo` turns on the Thermo reader of the core)
+mzlab-core = { path = "../mzlab-core", default-features = false, features = ["estesi", "indice"] }
+
+# the Parquet reader of the mzPeak family: gzip pages on; zstd pages by ruzstd with the feature `zstd` (the app, the CLI), else by the module `zstd` of the page (`zstd_hook`)
+mzlab-parquet = { path = "../mzlab-parquet", optional = true, default-features = false, features = ["gzip"] }
+
+# the XML of the mzML, its SHA-1 and the SHA-512 of the members of an mzPeak to write, versions as in mzlab-core
+quick-xml = { version = "0.42", optional = true }
+sha1 = { version = "0.11", optional = true, default-features = false }
+sha2 = { version = "0.11", optional = true, default-features = false }
+
+# the decoders of the peaks of an mzXML (base64 and zlib), versions as in mzlab-core
+base64 = "0.23"
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+# `exp` of the Bruker BAF and flex calibrations: the same bits in the site and in the app
+libm = { version = "0.2", optional = true }
+
+# the zstd decoder of the Bruker blocks (already in the workspace for the .mzlib format); without the checksum feature: the blocks have none
+ruzstd = { version = "0.9", optional = true, default-features = false, features = ["std"] }
+bzip2-rs = { version = "0.1", optional = true, default-features = false }
+# free disk before the inflate of a .gz to a temp file (native only)
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+

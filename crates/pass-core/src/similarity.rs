@@ -19,6 +19,10 @@
 //!
 //! Identical non-empty spectra score 1; any empty spectrum, and any pair of
 //! spectra of opposite known polarity, scores 0.
+//!
+//! [`Scorer::score`] walks the two peak lists of one pair. Whole blocks are
+//! scored by `Scorer::score_rows`, which indexes the peaks of one block and
+//! visits only those that lie together; it gives the same bits.
 
 use crate::{LevelParams, Metric, MetricKind, SpectrumSet, Tolerance};
 
@@ -138,6 +142,145 @@ struct Candidate {
     shifted: bool,
 }
 
+/// Takes the candidates in the order the metric assigns them, each peak once:
+/// entropy direct matches first and then by position, the others the largest
+/// contribution first.
+fn assign(
+    kind: MetricKind,
+    candidates: &mut [Candidate],
+    scratch: &mut Scratch,
+    (len_a, len_b): (usize, usize),
+    mut take: impl FnMut(&Candidate),
+) {
+    if candidates.len() < 2 {
+        candidates.iter().for_each(take);
+        return;
+    }
+    if kind == MetricKind::Entropy {
+        candidates.sort_unstable_by_key(|c| (c.shifted, c.a, c.b));
+    } else {
+        candidates.sort_unstable_by(|x, y| {
+            y.value
+                .total_cmp(&x.value)
+                .then_with(|| (x.shifted, x.a, x.b).cmp(&(y.shifted, y.a, y.b)))
+        });
+    }
+    scratch.reset_used(len_a, len_b);
+    for c in candidates.iter() {
+        if scratch.claim(c.a as usize, c.b as usize) {
+            take(c);
+        }
+    }
+}
+
+/// One peak of an indexed block.
+#[derive(Debug, Clone, Copy, Default)]
+struct Entry {
+    mz: f32,
+    spectrum: u32,
+    peak: u32,
+    weight: f32,
+    /// `x log2 x` of the weight, for the entropy metrics.
+    term: f64,
+}
+
+/// The peaks of a block in bins of a key, their m/z or their neutral loss.
+/// Within a bin the peaks of one spectrum are in ascending order.
+struct Bins {
+    low: f32,
+    high: f32,
+    per_unit: f32,
+    /// The entries of bin `i` are `start[i]..start[i + 1]`.
+    start: Vec<u32>,
+    entries: Vec<Entry>,
+}
+
+impl Bins {
+    fn new(block: &Weighted, width: f32, term: fn(f32) -> f64, key: impl Fn(f32, f32) -> Option<f32>) -> Self {
+        let each = |found: &mut dyn FnMut(f32, Entry)| {
+            for j in 0..block.len() {
+                let (mz, weight) = block.peaks(j);
+                for (k, (&mz, &weight)) in mz.iter().zip(weight).enumerate() {
+                    if let Some(key) = key(block.precursor_mz[j], mz) {
+                        let entry = Entry {
+                            mz,
+                            spectrum: j as u32,
+                            peak: k as u32,
+                            weight,
+                            term: 0.0,
+                        };
+                        found(key, entry);
+                    }
+                }
+            }
+        };
+        let (mut low, mut high, mut count) = (f32::INFINITY, f32::NEG_INFINITY, 0usize);
+        each(&mut |key, _| {
+            low = low.min(key);
+            high = high.max(key);
+            count += 1;
+        });
+        // No more bins than a few per peak, however narrow the tolerance.
+        let bins = (((high - low) / width) as usize).saturating_add(1).min(4 * count + 1);
+        let mut index = Bins {
+            low,
+            high,
+            per_unit: if high > low { bins as f32 / (high - low) } else { 0.0 },
+            start: vec![0; bins + 1],
+            entries: vec![Entry::default(); count],
+        };
+        each(&mut |key, _| {
+            let bin = index.bin(key);
+            index.start[bin + 1] += 1;
+        });
+        for bin in 1..=bins {
+            index.start[bin] += index.start[bin - 1];
+        }
+        let mut next = index.start.clone();
+        each(&mut |key, entry| {
+            let slot = &mut next[index.bin(key)];
+            index.entries[*slot as usize] = Entry {
+                term: term(entry.weight),
+                ..entry
+            };
+            *slot += 1;
+        });
+        index
+    }
+
+    /// Never decreases as `key` rises, so a range of keys is a range of bins.
+    #[inline]
+    fn bin(&self, key: f32) -> usize {
+        (((key - self.low) * self.per_unit) as usize).min(self.start.len() - 2)
+    }
+
+    /// Every peak with a key in `from..=to`, and some just outside.
+    #[inline]
+    fn near(&self, from: f32, to: f32) -> &[Entry] {
+        if self.entries.is_empty() || to < self.low || from > self.high {
+            return &[];
+        }
+        &self.entries[self.start[self.bin(from)] as usize..self.start[self.bin(to) + 1] as usize]
+    }
+}
+
+/// What one spectrum of the indexed block has gathered against the query.
+#[derive(Debug, Clone, Copy)]
+struct Partner {
+    sum: f64,
+    matched: u32,
+    /// One-to-one matching: the first of its peaks still free, and the query
+    /// peak (plus one) that last took one.
+    next: u32,
+    taken: u32,
+    /// Query precursor minus its own, or NaN when no shifted matching applies.
+    shift: f32,
+    /// Its newest candidate, or `NONE`.
+    head: u32,
+}
+
+const NONE: u32 = u32::MAX;
+
 /// Reusable per-thread buffers so scoring a pair does not allocate.
 #[derive(Debug, Default)]
 pub struct Scratch {
@@ -230,16 +373,23 @@ fn product(a: f32, b: f32) -> f64 {
 }
 
 #[inline]
-fn entropy_term(a: f32, b: f32) -> f64 {
-    fn xlog2x(x: f64) -> f64 {
-        if x > 0.0 {
-            x * x.log2()
-        } else {
-            0.0
-        }
+fn xlog2x(x: f64) -> f64 {
+    if x > 0.0 {
+        x * x.log2()
+    } else {
+        0.0
     }
-    let (a, b) = (f64::from(a), f64::from(b));
-    0.5 * (xlog2x(a + b) - xlog2x(a) - xlog2x(b))
+}
+
+#[inline]
+fn entropy_term(a: f32, b: f32) -> f64 {
+    entropy_term_from(a, b, xlog2x(f64::from(a)), xlog2x(f64::from(b)))
+}
+
+/// [`entropy_term`] with `x log2 x` of each weight already at hand.
+#[inline]
+fn entropy_term_from(a: f32, b: f32, of_a: f64, of_b: f64) -> f64 {
+    0.5 * (xlog2x(f64::from(a) + f64::from(b)) - of_a - of_b)
 }
 
 #[inline]
@@ -333,49 +483,201 @@ impl Scorer {
                         shifted,
                     });
                 };
-                scratch.reset_used(a.mz.len(), b.mz.len());
+                let mut candidates = std::mem::take(&mut scratch.candidates);
+                candidates.clear();
+                let mut offer = |i: usize, j: usize, shifted: bool| {
+                    candidates.push(Candidate {
+                        value: contribution(a.weight[i], b.weight[j]),
+                        a: i as u32,
+                        b: j as u32,
+                        shifted,
+                    });
+                };
                 if self.metric.kind == MetricKind::Entropy {
-                    for_each_direct(a.mz, b.mz, tolerance, |i, j| {
-                        scratch.claim(i, j);
-                        take(i, j, contribution(a.weight[i], b.weight[j]), false);
-                    });
-                    for_each_candidate(a.mz, b.mz, d, tolerance, |i, j| {
-                        if scratch.claim(i, j) {
-                            take(i, j, contribution(a.weight[i], b.weight[j]), true);
-                        }
-                    });
+                    for_each_direct(a.mz, b.mz, tolerance, |i, j| offer(i, j, false));
                 } else {
-                    let mut candidates = std::mem::take(&mut scratch.candidates);
-                    candidates.clear();
-                    for (offset, shifted) in [(0.0, false), (d, true)] {
-                        for_each_candidate(a.mz, b.mz, offset, tolerance, |i, j| {
-                            let value = contribution(a.weight[i], b.weight[j]);
-                            candidates.push(Candidate {
-                                value,
-                                a: i as u32,
-                                b: j as u32,
-                                shifted,
-                            });
-                        });
-                    }
-                    candidates.sort_unstable_by(|x, y| {
-                        y.value
-                            .total_cmp(&x.value)
-                            .then_with(|| (x.shifted, x.a, x.b).cmp(&(y.shifted, y.a, y.b)))
-                    });
-                    for c in &candidates {
-                        let (i, j) = (c.a as usize, c.b as usize);
-                        if scratch.claim(i, j) {
-                            take(i, j, c.value, c.shifted);
-                        }
-                    }
-                    scratch.candidates = candidates;
+                    for_each_candidate(a.mz, b.mz, 0.0, tolerance, |i, j| offer(i, j, false));
                 }
+                for_each_candidate(a.mz, b.mz, d, tolerance, |i, j| offer(i, j, true));
+                let lengths = (a.mz.len(), b.mz.len());
+                assign(self.metric.kind, &mut candidates, scratch, lengths, |c| {
+                    take(c.a as usize, c.b as usize, c.value, c.shifted);
+                });
+                scratch.candidates = candidates;
             }
         }
         Score {
             value: (sum as f32).clamp(0.0, 1.0),
             matched,
+        }
+    }
+
+    /// Scores every spectrum of `a` against the spectra `first(i)..` of `b`,
+    /// calling `row(i, scores)` in the order of `a` with `scores[j]` for each of
+    /// them; entries below `first(i)` mean nothing. The values are those of
+    /// [`Scorer::score`].
+    pub(crate) fn score_rows(
+        &self,
+        a: &Weighted,
+        b: &Weighted,
+        first: impl Fn(usize) -> usize,
+        row: impl FnMut(usize, &[Score]),
+    ) {
+        fn none(_: f32) -> f64 {
+            0.0
+        }
+        match self.metric.kind {
+            MetricKind::Cosine | MetricKind::WeightedCosine => {
+                self.rows(a, b, first, none, |x, y, _, _| product(x, y), row);
+            }
+            MetricKind::Entropy => {
+                let term = |w: f32| xlog2x(f64::from(w));
+                self.rows(a, b, first, term, entropy_term_from, row);
+            }
+            MetricKind::BrayCurtis => self.rows(a, b, first, none, |x, y, _, _| minimum(x, y), row),
+        }
+    }
+
+    fn rows(
+        &self,
+        a: &Weighted,
+        b: &Weighted,
+        first: impl Fn(usize) -> usize,
+        // What `contribution` takes besides each weight, computed once per peak.
+        term: fn(f32) -> f64,
+        contribution: impl Fn(f32, f32, f64, f64) -> f64,
+        mut row: impl FnMut(usize, &[Score]),
+    ) {
+        /// Rounding of `precursor - m/z` in single precision, and more.
+        const SLACK: f32 = 2e-3;
+        let (tolerance, kind) = (self.tolerance, self.metric.kind);
+        // Half the tolerance: few peaks outside it are looked at.
+        let width = (tolerance.at(500.0) / 2.0).max(1e-3);
+        let peaks = Bins::new(b, width, term, |_, mz| Some(mz));
+        let losses = self.metric.modified.then(|| {
+            Bins::new(b, width, term, |precursor, mz| {
+                (precursor > 0.0).then_some(precursor - mz)
+            })
+        });
+
+        let fresh = Partner {
+            sum: 0.0,
+            matched: 0,
+            next: 0,
+            taken: 0,
+            shift: f32::NAN,
+            head: NONE,
+        };
+        let mut partners = vec![fresh; b.len()];
+        let mut scores = vec![Score::default(); b.len()];
+        // Candidates of all partners, each linked to the one before it of the same partner.
+        let mut found: Vec<(Candidate, u32)> = Vec::new();
+        let mut candidates: Vec<Candidate> = Vec::new();
+        let mut scratch = Scratch::default();
+        let mut terms = Vec::new();
+
+        for i in 0..a.len() {
+            let from = first(i).min(b.len());
+            let query = Spectrum::of(a, i);
+            terms.clear();
+            terms.extend(query.weight.iter().map(|&w| term(w)));
+            for (partner, &precursor) in partners[from..].iter_mut().zip(&b.precursor_mz[from..]) {
+                *partner = Partner {
+                    shift: self.shift(query.precursor, precursor).unwrap_or(f32::NAN),
+                    ..fresh
+                };
+            }
+            found.clear();
+            // The query has the higher precursor: it is the second of the pair.
+            let mut offer = |partner: &mut Partner, p: usize, entry: &Entry, shifted: bool| {
+                let swapped = partner.shift > 0.0;
+                let (x, y, of_x, of_y) = (query.weight[p], entry.weight, terms[p], entry.term);
+                let (p, q) = (p as u32, entry.peak);
+                let (a, b, value) = if swapped {
+                    (q, p, contribution(y, x, of_y, of_x))
+                } else {
+                    (p, q, contribution(x, y, of_x, of_y))
+                };
+                found.push((Candidate { value, a, b, shifted }, partner.head));
+                partner.head = (found.len() - 1) as u32;
+            };
+
+            for (p, &x) in query.mz.iter().enumerate() {
+                let reach = tolerance.at(x + 2.0 * tolerance.at(x)) + SLACK;
+                for entry in peaks.near(x - reach, x + reach) {
+                    let j = entry.spectrum as usize;
+                    if j < from || !within(x, entry.mz, tolerance) {
+                        continue;
+                    }
+                    let partner = &mut partners[j];
+                    let shifted = !partner.shift.is_nan();
+                    // One-to-one, lowest first: every plain pair, and the direct
+                    // matches of modified entropy.
+                    if !shifted || kind == MetricKind::Entropy {
+                        let claimed = p as u32 + 1;
+                        if partner.taken == claimed || entry.peak < partner.next {
+                            continue;
+                        }
+                        partner.taken = claimed;
+                        partner.next = entry.peak + 1;
+                    }
+                    if shifted {
+                        offer(partner, p, entry, false);
+                    } else {
+                        partner.sum += contribution(query.weight[p], entry.weight, terms[p], entry.term);
+                        partner.matched += 1;
+                    }
+                }
+                let Some(losses) = losses.as_ref().filter(|_| query.precursor > 0.0) else {
+                    continue;
+                };
+                let loss = query.precursor - x;
+                let reach = tolerance.at(x.max(peaks.high)) + SLACK;
+                for entry in losses.near(loss - reach, loss + reach) {
+                    let j = entry.spectrum as usize;
+                    if j < from {
+                        continue;
+                    }
+                    let partner = &mut partners[j];
+                    // False for the NaN of a pair without a shift.
+                    if ((x - entry.mz) - partner.shift).abs() <= tolerance.at(x.max(entry.mz)) {
+                        offer(partner, p, entry, true);
+                    }
+                }
+            }
+
+            for j in from..b.len() {
+                let partner = &mut partners[j];
+                // Ions of opposite known polarity are never comparable.
+                if i16::from(query.polarity) * i16::from(b.polarity[j]) < 0 {
+                    scores[j] = Score::default();
+                    continue;
+                }
+                if partner.head != NONE {
+                    candidates.clear();
+                    let mut at = partner.head;
+                    while at != NONE {
+                        let (candidate, before) = found[at as usize];
+                        candidates.push(candidate);
+                        at = before;
+                    }
+                    let other = b.peaks(j).0.len();
+                    let lengths = if partner.shift > 0.0 {
+                        (other, query.mz.len())
+                    } else {
+                        (query.mz.len(), other)
+                    };
+                    assign(kind, &mut candidates, &mut scratch, lengths, |c| {
+                        partner.sum += c.value;
+                        partner.matched += 1;
+                    });
+                }
+                scores[j] = Score {
+                    value: (partner.sum as f32).clamp(0.0, 1.0),
+                    matched: partner.matched,
+                };
+            }
+            row(i, &scores);
         }
     }
 }

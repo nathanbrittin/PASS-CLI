@@ -61,7 +61,7 @@ mzML, mzXML, mzData, ANDI-MS netCDF (`.cdf`), MGF, MS1 and MS2, each also gzippe
 msconvert input.raw --mzML --filter "peakPicking vendor msLevel=1-"
 ```
 
-Thermo `.raw` files are also read directly (not gzipped): PASS takes the centroids the instrument stored, and the precursor m/z as ThermoRawFileParser chooses it. Other vendor formats (`.d`, `.wiff`, `.lcd`, Waters `.raw` folders) are not read; convert them with msconvert. A truncated or inconsistent file is refused rather than read in part; MS1 and MS2 text files declare no length, so their truncation cannot be detected.
+Thermo `.raw` files are also read directly (not gzipped): PASS takes the centroids the instrument stored, and the precursor m/z as ThermoRawFileParser chooses it. Bruker (timsTOF and BAF) and Agilent MassHunter `.d` folders are read too: on the website, **Choose a .d folder** or drop the folder; on the command line, give its path. A timsTOF MS2 spectrum is summed over the frames of its precursor, so there are fewer MS2 spectra than msconvert writes by default. Targeted (prm-PASEF or MRM) timsTOF runs and Agilent ion-mobility runs are refused, and diaPASEF runs are read with a warning because they are unchecked. Shimadzu `.lcd` files, Waters `.raw` folders and SCIEX runs are read too: choose or drop the folder, or the `.wiff` and `.wiff.scan` together (on the command line, give the folder, the `.lcd` or the `.wiff`). They give the spectra of msconvert without filters, so Waters runs get no lock-mass correction. PASS has checked Shimadzu on Q-TOF data only and SCIEX on TripleTOF and ZenoTOF data only, and says so for other instruments; ZenoTOF precursor charges are not read; ion-mobility scans are summed over drift time. SCIEX `.wiff2` files, SONAR runs and runs holding only chromatograms (MRM) are refused. A truncated or inconsistent file is refused. For one that is cut off, the message says how many spectra are still complete, and you can ask for them: **Read what can be recovered** on the website, `read_partial = true` under `[params]` on the command line. The run is then labelled as partial. A Thermo `.raw` file can be recovered only if the cut is in its last tables, because the index of its scans sits near the end. MS1 and MS2 text files declare no length, so their truncation cannot be detected.
 
 ### Preprocessing
 
@@ -122,6 +122,8 @@ The score matrix is never held in memory, so runs of tens of thousands of spectr
 A desktop browser is recommended for files over about 100 MB.
 
 ## Build and deploy the website
+
+Building needs Rust 1.97 or newer.
 
 ```sh
 rustup target add wasm32-unknown-unknown

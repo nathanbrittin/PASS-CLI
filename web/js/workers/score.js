@@ -26,7 +26,17 @@ function searchBlock(job) {
   return { value: hits, transfer: [hits.buffer] };
 }
 
-const KINDS = { block: scoreBlock, tile: scoreTile, search: searchBlock };
+/** Milliseconds one worker takes to score the two blocks. */
+function timeSample(job) {
+  const run = () => wasm.scoreSample(job.a, job.b, job.metric, job.level, job.topN ?? undefined);
+  // The first run of a fresh module is slower than the ones that follow.
+  run();
+  const start = performance.now();
+  run();
+  return { value: performance.now() - start, transfer: [] };
+}
+
+const KINDS = { block: scoreBlock, tile: scoreTile, search: searchBlock, sample: timeSample };
 
 self.onmessage = ({ data: { port } }) => {
   port.onmessage = async ({ data: job }) => {
