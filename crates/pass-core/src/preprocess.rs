@@ -14,7 +14,7 @@ use crate::raw::RawStore;
 use crate::similarity::within;
 use crate::{input, Error, Params, PrecursorRemoval, RawSpectrum, Result, SpectrumMeta, SpectrumSet, Tolerance};
 use serde::Serialize;
-use std::io::Read;
+use std::io::{Read, Seek};
 
 /// Below this many spectra, "present in a fraction of the run" means nothing.
 const MIN_BACKGROUND_SPECTRA: usize = 10;
@@ -265,19 +265,23 @@ impl Preparer {
 }
 
 /// Validate `params`, read and prepare a run, with an optional blank run.
-pub fn load<R: Read, B: Read>(reader: R, blank: Option<B>, params: &Params) -> Result<Dataset> {
+pub fn load<R: Read + Seek, B: Read + Seek>(reader: R, blank: Option<B>, params: &Params) -> Result<Dataset> {
     load_into(reader, blank, params, None)
 }
 
 /// As [`load`], also keeping every unprocessed spectrum of the run and, with a
 /// blank, what [`crate::features::find`] compares of its raw MS1 spectra.
-pub fn load_with_raw<R: Read, B: Read>(reader: R, blank: Option<B>, params: &Params) -> Result<(Dataset, RawStore)> {
+pub fn load_with_raw<R: Read + Seek, B: Read + Seek>(
+    reader: R,
+    blank: Option<B>,
+    params: &Params,
+) -> Result<(Dataset, RawStore)> {
     let mut raw = RawStore::default();
     let dataset = load_into(reader, blank, params, Some(&mut raw))?;
     Ok((dataset, raw))
 }
 
-fn load_into<R: Read, B: Read>(
+fn load_into<R: Read + Seek, B: Read + Seek>(
     reader: R,
     blank: Option<B>,
     params: &Params,

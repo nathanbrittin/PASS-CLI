@@ -774,6 +774,25 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "42f5e15c9953c5e4ccceeb2e7382a716482c34515315f7b03532b8b4e8393d2d"
 
 [[package]]
+name = "openmassspec-core"
+version = "2.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2550f4ce87abc38b388fe8123a4824b4cc21e63d8d9c272e4843269ed75d3b1a"
+dependencies = [
+ "flate2",
+ "serde",
+ "thiserror",
+]
+
+[[package]]
+name = "opentfraw"
+version = "2.0.0"
+dependencies = [
+ "openmassspec-core",
+ "thiserror",
+]
+
+[[package]]
 name = "option-ext"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -809,6 +828,7 @@ dependencies = [
  "flate2",
  "kodama",
  "mzdata",
+ "opentfraw",
  "quick-xml",
  "serde",
  "serde_json",

@@ -176,7 +176,7 @@ fn load_reference(name: &str) -> RawStore {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../tests/data")
         .join(name);
-    let (_, raw) = load_with_raw(File::open(path).unwrap(), None::<&[u8]>, &Params::default()).unwrap();
+    let (_, raw) = load_with_raw(File::open(path).unwrap(), None::<File>, &Params::default()).unwrap();
     raw
 }
 

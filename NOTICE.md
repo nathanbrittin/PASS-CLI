@@ -8,6 +8,10 @@ The libraries are not stored in this repository. `tools/build-libraries.mjs` bui
 
 Draws the structures of library compounds. Copyright (c) 2015-2017, cheminfo, under the BSD 3-Clause licence in [`web/vendor/openchemlib/LICENSE`](web/vendor/openchemlib/LICENSE). `web/vendor/openchemlib/openchemlib.js` is the unmodified `dist/openchemlib.js` of the npm package `openchemlib`; [source code](https://github.com/cheminfo/openchemlib-js).
 
+## OpenTFRaw 2.0.0, as modified by mzLab
+
+Reads Thermo `.raw` files, on the website and the command line. OpenTFRaw is by Nathan Riley / Sigilweaver under the Apache License 2.0 ([`LICENSE`](crates/vendor/opentfraw/LICENSE)); the modifications are mzLab's, Copyright (c) 2026 Federico Cristaudo, under the MIT licence ([`LICENSE-MZLAB`](crates/vendor/opentfraw/LICENSE-MZLAB)) and described in [`MODIFICHE-MZLAB.md`](crates/vendor/opentfraw/MODIFICHE-MZLAB.md). Copied from [mzLab](https://github.com/mzCommons/mzlab) with its sources unchanged. Neither is affiliated with Thermo Fisher Scientific, and no Thermo software is used or included.
+
 ## MSnLib v7
 
 Corinna Brungs, Robin Schmid and Tomáš Pluskal, *MSnLib mass spectral libraries*, [doi:10.5281/zenodo.21105617](https://doi.org/10.5281/zenodo.21105617), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).

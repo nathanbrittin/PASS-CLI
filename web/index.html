@@ -127,15 +127,15 @@
         </div>
         <p class="lede">See which spectra in your run look alike. PASS compares every spectrum with every other, groups similar ones into a network, and can suggest candidate names from a spectral library.</p>
         <label id="drop-zone" class="drop-zone">
-          <input type="file" id="file" class="sr-only" accept=".mzml,.mzxml,.mzdata,.xml,.cdf,.mgf,.ms1,.ms2,.gz">
+          <input type="file" id="file" class="sr-only" accept=".mzml,.mzxml,.mzdata,.xml,.cdf,.mgf,.ms1,.ms2,.raw,.gz">
           <span class="drop-title">Drop a run here</span>
-          <span class="drop-sub">mzML, mzXML, mzData, netCDF, MGF, MS1 or MS2, also gzipped — or click to choose</span>
+          <span class="drop-sub">mzML, mzXML, mzData, netCDF, MGF, MS1, MS2 (also gzipped) or Thermo .raw — or click to choose</span>
           <span id="file-name" class="drop-file"></span>
         </label>
         <div class="start-row">
           <div class="field">
             <label for="blank">Blank run (optional)</label>
-            <input type="file" id="blank" accept=".mzml,.mzxml,.mzdata,.xml,.cdf,.mgf,.ms1,.ms2,.gz" aria-describedby="blank-help">
+            <input type="file" id="blank" accept=".mzml,.mzxml,.mzdata,.xml,.cdf,.mgf,.ms1,.ms2,.raw,.gz" aria-describedby="blank-help">
             <span id="blank-help" class="help">Removes MS1 ions that are also present in this blank.</span>
             <button type="button" id="blank-clear" class="ghost small" hidden>Remove blank</button>
           </div>
@@ -147,9 +147,9 @@
         <p class="help">No file at hand? The example is a small made-up run with a few groups of related compounds.</p>
         <p id="file-note" class="notice warn" role="status" hidden></p>
         <details>
-          <summary>Have a vendor (.raw, .d, .wiff, .lcd) file?</summary>
-          <p>Convert it to mzML with <a href="https://proteowizard.sourceforge.io/" rel="noopener noreferrer" target="_blank">ProteoWizard msconvert</a>, using the vendor's peak picking:</p>
-          <pre class="cite">msconvert input.raw --mzML --filter "peakPicking vendor msLevel=1-"</pre>
+          <summary>Have a Bruker, Agilent, Sciex, Waters or Shimadzu file?</summary>
+          <p>Thermo <code>.raw</code> files open directly. Convert other vendors' files (<code>.d</code>, <code>.wiff</code>, <code>.lcd</code>, Waters <code>.raw</code> folders) to mzML with <a href="https://proteowizard.sourceforge.io/" rel="noopener noreferrer" target="_blank">ProteoWizard msconvert</a>, using the vendor's peak picking:</p>
+          <pre class="cite">msconvert input --mzML --filter "peakPicking vendor msLevel=1-"</pre>
         </details>
         <p class="privacy"><strong>Your files stay on this computer.</strong> They are read and analysed inside your browser; files and their names are never uploaded.</p>
       </div>

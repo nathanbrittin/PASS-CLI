@@ -17,7 +17,7 @@ use pass_core::similarity::{weigh, Scorer, Scratch, Weighted};
 use pass_core::tile::{self, ReduceOptions};
 use pass_core::{color, export, LevelParams, Metric, NetworkParams, Params, SpectrumMeta, SpectrumSet};
 use std::fmt::Display;
-use std::io::{self, Read};
+use std::io::{self, Read, Seek, SeekFrom};
 use std::rc::Rc;
 use wasm_bindgen::prelude::*;
 use wasm_bindgen::JsCast;
@@ -69,43 +69,84 @@ pub fn colormap(name: &str) -> Result<Vec<u8>, JsError> {
         .ok_or_else(|| error(format!("unknown colormap '{name}'")))
 }
 
-/// `Read` over a JavaScript function returning the next chunk of a file as a
-/// `Uint8Array`, empty at the end.
-struct ChunkReader {
-    next: js_sys::Function,
-    chunk: Vec<u8>,
-    at: usize,
+/// Bytes per block of [`BlockReader`], and the number of blocks it keeps.
+const BLOCK_BYTES: u64 = 128 << 10;
+const BLOCKS: usize = 32;
+
+/// `Read + Seek` over a JavaScript function `(offset, length)` returning that
+/// part of a file as a `Uint8Array`. The last blocks used are kept, as some
+/// formats go back and forth between two places of a file.
+struct BlockReader {
+    read_at: js_sys::Function,
+    len: u64,
+    position: u64,
+    /// `(block number, bytes)`, most recently used last.
+    blocks: Vec<(u64, Vec<u8>)>,
 }
 
-impl ChunkReader {
-    fn new(next: js_sys::Function) -> Self {
+impl BlockReader {
+    fn new(read_at: js_sys::Function, len: f64) -> Self {
         Self {
-            next,
-            chunk: Vec::new(),
-            at: 0,
+            read_at,
+            len: len as u64,
+            position: 0,
+            blocks: Vec::new(),
         }
     }
-}
 
-impl Read for ChunkReader {
-    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
-        if self.at == self.chunk.len() {
-            let chunk: js_sys::Uint8Array = self
-                .next
-                .call0(&JsValue::NULL)
+    fn block(&mut self, number: u64) -> io::Result<&[u8]> {
+        if let Some(at) = self.blocks.iter().rposition(|b| b.0 == number) {
+            self.blocks[at..].rotate_left(1);
+        } else {
+            let start = number * BLOCK_BYTES;
+            let length = BLOCK_BYTES.min(self.len - start);
+            let bytes: js_sys::Uint8Array = self
+                .read_at
+                .call2(&JsValue::NULL, &(start as f64).into(), &(length as f64).into())
                 .map_err(|e| {
                     let message = e.dyn_ref::<js_sys::Error>().map(|e| String::from(e.message()));
                     io::Error::other(message.unwrap_or_else(|| "could not read the file".into()))
                 })?
                 .unchecked_into();
-            self.chunk.resize(chunk.length() as usize, 0);
-            chunk.copy_to(&mut self.chunk);
-            self.at = 0;
+            if u64::from(bytes.length()) != length {
+                return Err(io::Error::other("the file changed while it was being read"));
+            }
+            let mut block = if self.blocks.len() == BLOCKS {
+                self.blocks.remove(0).1
+            } else {
+                Vec::new()
+            };
+            block.resize(length as usize, 0);
+            bytes.copy_to(&mut block);
+            self.blocks.push((number, block));
         }
-        let n = out.len().min(self.chunk.len() - self.at);
-        out[..n].copy_from_slice(&self.chunk[self.at..self.at + n]);
-        self.at += n;
+        Ok(&self.blocks[self.blocks.len() - 1].1)
+    }
+}
+
+impl Read for BlockReader {
+    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+        if self.position >= self.len {
+            return Ok(0);
+        }
+        let (number, within) = (self.position / BLOCK_BYTES, (self.position % BLOCK_BYTES) as usize);
+        let block = &self.block(number)?[within..];
+        let n = out.len().min(block.len());
+        out[..n].copy_from_slice(&block[..n]);
+        self.position += n as u64;
         Ok(n)
+    }
+}
+
+impl Seek for BlockReader {
+    fn seek(&mut self, to: SeekFrom) -> io::Result<u64> {
+        let position = match to {
+            SeekFrom::Start(at) => Some(at),
+            SeekFrom::End(by) => self.len.checked_add_signed(by),
+            SeekFrom::Current(by) => self.position.checked_add_signed(by),
+        };
+        self.position = position.ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "seek before the start"))?;
+        Ok(self.position)
     }
 }
 
@@ -149,16 +190,19 @@ impl Session {
 
 #[wasm_bindgen]
 impl Session {
-    /// `read` and `blank` are chunk functions, see [`ChunkReader`].
+    /// `read` and `blank` are functions reading a file of `read_len` and
+    /// `blank_len` bytes, see [`BlockReader`].
     pub fn load(
         read: js_sys::Function,
+        read_len: f64,
         blank: Option<js_sys::Function>,
+        blank_len: f64,
         params_json: &str,
     ) -> Result<Session, JsError> {
         let params: Params =
             serde_json::from_str(params_json).map_err(|e| error(format!("invalid parameters: {e}")))?;
-        let (data, raw) =
-            preprocess::load_with_raw(ChunkReader::new(read), blank.map(ChunkReader::new), &params).map_err(error)?;
+        let blank = blank.map(|read| BlockReader::new(read, blank_len));
+        let (data, raw) = preprocess::load_with_raw(BlockReader::new(read, read_len), blank, &params).map_err(error)?;
         Ok(Session {
             params,
             levels: [

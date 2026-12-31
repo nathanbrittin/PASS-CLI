@@ -61,7 +61,7 @@ mzML, mzXML, mzData, ANDI-MS netCDF (`.cdf`), MGF, MS1 and MS2, each also gzippe
 msconvert input.raw --mzML --filter "peakPicking vendor msLevel=1-"
 ```
 
-Vendor formats (`.raw`, `.d`, `.wiff`, `.lcd`) are not read; convert them with msconvert. A truncated or inconsistent file is refused rather than read in part; MS1 and MS2 text files declare no length, so their truncation cannot be detected.
+Thermo `.raw` files are also read directly (not gzipped): PASS takes the centroids the instrument stored, and the precursor m/z as ThermoRawFileParser chooses it. Other vendor formats (`.d`, `.wiff`, `.lcd`, Waters `.raw` folders) are not read; convert them with msconvert. A truncated or inconsistent file is refused rather than read in part; MS1 and MS2 text files declare no length, so their truncation cannot be detected.
 
 ### Preprocessing
 

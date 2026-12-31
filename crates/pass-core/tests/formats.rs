@@ -7,7 +7,7 @@ use std::io::Write;
 
 fn read(bytes: &[u8]) -> pass_core::Result<Vec<RawSpectrum>> {
     let mut spectra = Vec::new();
-    read_run(bytes, &mut |s| {
+    read_run(std::io::Cursor::new(bytes), &mut |s| {
         spectra.push(s);
         Ok(())
     })?;

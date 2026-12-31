@@ -355,7 +355,7 @@ impl<R: BufRead> Prompter<R> {
     }
 
     fn config(&mut self) -> Result<RunConfig, String> {
-        section("Input run (mzML, mzXML, mzData, netCDF, MGF, MS1 or MS2)");
+        section("Input run (mzML, mzXML, mzData, netCDF, MGF, MS1, MS2 or Thermo .raw)");
         let input = self.run_path("Path", false)?.unwrap_or_default();
 
         section("Blank run to subtract from MS1 (optional)");

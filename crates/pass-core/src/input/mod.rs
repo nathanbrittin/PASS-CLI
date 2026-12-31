@@ -8,11 +8,12 @@
 mod mzml;
 mod netcdf;
 mod text;
+mod thermo;
 mod xml;
 
 use crate::{Error, RawSpectrum, Result};
 use flate2::{read::MultiGzDecoder, Decompress, FlushDecompress, Status};
-use std::io::{self, BufReader, Read};
+use std::io::{self, BufReader, Read, Seek};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ReadStats {
@@ -41,11 +42,21 @@ const BUFFER_BYTES: usize = 64 * 1024;
 /// Trailing non-whitespace bytes kept; must hold `</indexedmzML>`.
 const TAIL_BYTES: usize = 32;
 
-const READABLE: &str = "PASS reads mzML, mzXML, mzData, netCDF (.cdf), MGF, MS1 and MS2";
+const READABLE: &str = "PASS reads mzML, mzXML, mzData, netCDF (.cdf), MGF, MS1, MS2 and Thermo .raw";
 
 /// Usual file name extensions of those formats, lower case; each may be
-/// followed by `.gz`. Reading goes by content, not by name.
-pub const EXTENSIONS: [&str; 8] = ["mzml", "mzxml", "mzdata", "mzdata.xml", "cdf", "mgf", "ms1", "ms2"];
+/// followed by `.gz`, except `raw`. Reading goes by content, not by name.
+pub const EXTENSIONS: [&str; 9] = [
+    "mzml",
+    "mzxml",
+    "mzdata",
+    "mzdata.xml",
+    "cdf",
+    "mgf",
+    "ms1",
+    "ms2",
+    "raw",
+];
 
 /// Calls `sink` once per non-empty MS1 or MS2 spectrum, in file order.
 ///
@@ -55,7 +66,7 @@ pub const EXTENSIONS: [&str; 8] = ["mzml", "mzxml", "mzdata", "mzdata.xml", "cdf
 ///
 /// Truncation is only detectable at the end of the input, so the sink may have
 /// received spectra before an error is returned; discard them in that case.
-pub fn read_peaks<R: Read>(reader: R, sink: &mut dyn FnMut(RawSpectrum)) -> Result<ReadStats> {
+pub fn read_peaks<R: Read + Seek>(reader: R, sink: &mut dyn FnMut(RawSpectrum)) -> Result<ReadStats> {
     let info = read_run(reader, &mut |spectrum| {
         if !spectrum.mz.is_empty() {
             sink(spectrum);
@@ -67,20 +78,25 @@ pub fn read_peaks<R: Read>(reader: R, sink: &mut dyn FnMut(RawSpectrum)) -> Resu
 
 /// As [`read_peaks`], but `sink` also receives MS1 and MS2 spectra without
 /// peaks, and may stop the reading with an error.
-pub fn read_run<R: Read>(mut reader: R, sink: &mut dyn FnMut(RawSpectrum) -> Result<()>) -> Result<RunInfo> {
-    let magic = read_prefix(&mut reader, GZIP_MAGIC.len())?;
-    let gzip = magic == GZIP_MAGIC;
-    let source = io::Cursor::new(magic).chain(reader);
-    let output = Output {
+pub fn read_run<R: Read + Seek>(mut reader: R, sink: &mut dyn FnMut(RawSpectrum) -> Result<()>) -> Result<RunInfo> {
+    let magic = read_prefix(&mut reader, thermo::MAGIC.len())?;
+    let gzip = magic.starts_with(&GZIP_MAGIC);
+    let mut output = Output {
         sink,
         stats: ReadStats::default(),
         instrument: None,
     };
-    let output = if gzip {
-        read_document(Tracked::new(MultiGzDecoder::new(source), true), output)
+    let output = if magic == thermo::MAGIC {
+        thermo::read(reader, &mut output)?;
+        output
     } else {
-        read_document(Tracked::new(source, false), output)
-    }?;
+        let source = io::Cursor::new(magic).chain(reader);
+        if gzip {
+            read_document(Tracked::new(MultiGzDecoder::new(source), true), output)
+        } else {
+            read_document(Tracked::new(source, false), output)
+        }?
+    };
     Ok(RunInfo {
         stats: output.stats,
         instrument: output.instrument,
@@ -138,6 +154,10 @@ fn recognise(head: &[u8]) -> Result<Format> {
     }
     if head.starts_with(b"CDF\x01") || head.starts_with(b"CDF\x02") {
         return Ok(Format::NetCdf);
+    }
+    // Only a gzipped one reaches here: its reader must jump about in the file.
+    if head.starts_with(thermo::MAGIC) {
+        return Err(format_error("unpack the .raw file first; it cannot be read gzipped"));
     }
     if head.starts_with(b"\x89HDF") {
         return Err(Error::Format(format!(

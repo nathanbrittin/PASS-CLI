@@ -1,0 +1,23 @@
+# Vendored: mzLab's modified copy (MIT, LICENSE-MZLAB) of OpenTFRaw 2.0.0
+# (Apache-2.0, LICENSE) from https://github.com/mzCommons/mzlab, folder
+# crates/vendor/opentfraw. Changes to OpenTFRaw: MODIFICHE-MZLAB.md. The
+# sources are unchanged from mzLab's; its examples and tests are left out.
+[package]
+name = "opentfraw"
+version = "2.0.0"
+edition = "2021"
+rust-version = "1.85"
+authors = ["Nathan Riley <git@nathanriley.com>"]
+description = "Rust parser for Thermo Fisher RAW mass spectrometry files."
+license = "Apache-2.0 AND MIT"
+repository = "https://github.com/Sigilweaver/OpenTFRaw"
+publish = false
+autoexamples = false
+autotests = false
+
+[dependencies]
+openmassspec-core = "2.0.0"
+thiserror = "2"
+
+[lints.rust]
+unsafe_code = "forbid"

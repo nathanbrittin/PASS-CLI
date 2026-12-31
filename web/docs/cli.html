@@ -53,7 +53,7 @@
 pass-cli --config run.toml    # run without questions
 pass-cli --help               # all settings
 pass-cli --version            # show the version</code></pre>
-<p>Input is mzML, mzXML, mzData, netCDF, MGF, MS1 or MS2, each also gzipped. Relative paths are resolved against the current directory, not against the folder of the configuration file.</p>
+<p>Input is mzML, mzXML, mzData, netCDF, MGF, MS1 or MS2, each also gzipped, or Thermo <code>.raw</code>. Relative paths are resolved against the current directory, not against the folder of the configuration file.</p>
 <h3 id="interactive">Interactive use</h3>
 <p>PASS asks for the input, an optional blank, the output file, MS1 and MS2 metrics, the tolerance, intensity filters, precursor removal, background removal, the blank fold (with a blank), network files, heatmaps and, if either of the last two is chosen, the masking of promiscuous spectra. Press Enter to accept the value in brackets. It then shows the configuration and asks before it starts.</p>
 <p class="note">The interactive questions set one tolerance for both MS1 and MS2. For ion-trap MS2 with high-resolution MS1, use a configuration file.</p>

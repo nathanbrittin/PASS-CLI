@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
 members = ["crates/pass-core", "crates/pass-cli", "crates/pass-wasm"]
+exclude = ["crates/vendor"]
 
 [workspace.package]
 version = "3.0.0"

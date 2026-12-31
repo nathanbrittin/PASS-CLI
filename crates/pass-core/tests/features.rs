@@ -108,7 +108,7 @@ fn two_features_of_one_ion_never_share_an_apex() {
 fn every_ms2_scan_of_a_reference_run_is_in_exactly_one_feature() {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/data/BSA1.mzML");
     let params = Params::default();
-    let (_, raw) = load_with_raw(File::open(path).unwrap(), None::<&[u8]>, &params).unwrap();
+    let (_, raw) = load_with_raw(File::open(path).unwrap(), None::<File>, &params).unwrap();
     let features = find(&raw, params.ms1.tolerance, 1.0).unwrap();
 
     let mut grouped: Vec<u32> = features.iter().flat_map(|f| f.scans.iter().copied()).collect();

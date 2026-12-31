@@ -240,7 +240,7 @@ function unsupported(name) {
   if (/\.(zip|7z|rar|tar|tgz)(\.gz)?$/i.test(name)) {
     return `"${name}" is an archive. Unpack it and choose the file inside.`;
   }
-  return `"${name}" is not a format PASS reads: mzML, mzXML, mzData, netCDF (.cdf), MGF, MS1 or MS2, also gzipped. Vendor files can be converted with ProteoWizard msconvert:\n${convert}`;
+  return `"${name}" is not a format PASS reads: mzML, mzXML, mzData, netCDF (.cdf), MGF, MS1 or MS2, also gzipped, or Thermo .raw. Other vendor files can be converted with ProteoWizard msconvert:\n${convert}`;
 }
 
 /** Take the first run of the files offered, and explain about the rest. */

@@ -64,7 +64,7 @@ export const formatPrecursor = (mz) => (mz > 0 ? mz.toFixed(4) : 'unknown');
 export const formatPolarity = (polarity) => (polarity > 0 ? 'positive' : polarity < 0 ? 'negative' : 'unknown');
 
 /** Names of files that can be opened as a run; the engine tells the format from the content. */
-export const RUN_FILE = /\.(mzml|mzxml|mzdata(\.xml)?|cdf|mgf|ms1|ms2)(\.gz)?$/i;
+export const RUN_FILE = /\.((mzml|mzxml|mzdata(\.xml)?|cdf|mgf|ms1|ms2)(\.gz)?|raw)$/i;
 
 /** A run's file name without its extensions, for naming exports. */
 export const fileStem = (name) => name.replace(RUN_FILE, '');
