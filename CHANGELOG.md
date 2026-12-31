@@ -3,6 +3,10 @@
 ## Unreleased
 
 ### Added
+- Runs can be mzXML, mzData, ANDI-MS netCDF (`.cdf`), MGF, MS1 or MS2 files as well as mzML, on the website and the command line.
+- Thermo `.raw` files open directly, without conversion.
+- A citation file, a link preview and a "page not found" page.
+- On phones, all tabs of the Data tab are visible and the plot help describes touch.
 - Enveda-180 as a preloaded library: 245,883 spectra of about 171,000 synthetic screening compounds.
 - Documentation pages for the website and the command line, linked as Docs in the header.
 - The structure of the library compound is shaded where an analogue probably differs from it, judged from the shifted and unshifted fragments; also in the saved figure. A mass difference of an isotope peak is pointed out instead.

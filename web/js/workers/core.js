@@ -373,18 +373,16 @@ async function textExport(op, entry, kind, thresholds) {
 
 // ---- Methods -------------------------------------------------------------
 
-/** Reads a Blob synchronously, a chunk per call; an empty array marks the end. */
-function chunkReader(file, onBytes) {
+/** Reads any part of a Blob synchronously. */
+function blockReader(file, onBytes) {
   const reader = new FileReaderSync();
-  let offset = 0;
-  return () => {
+  return (offset, length) => {
     let bytes;
     try {
-      bytes = new Uint8Array(reader.readAsArrayBuffer(file.slice(offset, offset + CHUNK_BYTES)));
+      bytes = new Uint8Array(reader.readAsArrayBuffer(file.slice(offset, offset + length)));
     } catch {
       throw new Error(`could not read ${file.name}; it may have been moved or changed since it was selected`);
     }
-    offset += bytes.length;
     onBytes(bytes.length);
     return bytes;
   };
@@ -533,8 +531,15 @@ const METHODS = {
   load(op, { file, blank, paramsJson }) {
     const total = file.size + (blank?.size ?? 0);
     let done = 0;
-    const count = (bytes) => op.progress('read', (done += bytes), total);
-    session = wasm.Session.load(chunkReader(file, count), blank ? chunkReader(blank, count) : undefined, paramsJson);
+    // Some formats read parts of a file twice.
+    const count = (bytes) => op.progress('read', (done = Math.min(total, done + bytes)), total);
+    session = wasm.Session.load(
+      blockReader(file, count),
+      file.size,
+      blank ? blockReader(blank, count) : undefined,
+      blank?.size ?? 0,
+      paramsJson,
+    );
     networkDefaults = JSON.parse(session.paramsJson()).network;
     inputNames = { input: file.name, blank: blank?.name ?? null };
 

@@ -1,7 +1,7 @@
 //! Interactive setup: asks for every setting and returns a resolved [`RunConfig`].
 
 use crate::config::{check_output_path, default_metrics, Heatmap, ImageFormat, RunConfig, Trace};
-use pass_core::{color, LevelParams, Metric, Params, PrecursorRemoval, Tolerance};
+use pass_core::{color, input::EXTENSIONS, LevelParams, Metric, Params, PrecursorRemoval, Tolerance};
 use std::fmt::Display;
 use std::io::{self, BufRead, Write};
 use std::path::{Path, PathBuf};
@@ -102,7 +102,7 @@ impl<R: BufRead> Prompter<R> {
         })
     }
 
-    fn mzml_path(&mut self, prompt: &str, optional: bool) -> Result<Option<PathBuf>, String> {
+    fn run_path(&mut self, prompt: &str, optional: bool) -> Result<Option<PathBuf>, String> {
         self.ask(prompt, |a| {
             let path = unquote(a);
             if path.is_empty() {
@@ -113,10 +113,17 @@ impl<R: BufRead> Prompter<R> {
                 };
             }
             let lower = path.to_ascii_lowercase();
+            let name = lower.strip_suffix(".gz").unwrap_or(&lower);
             if !Path::new(path).is_file() {
                 Err(format!("File does not exist: {path}"))
-            } else if !(lower.ends_with(".mzml") || lower.ends_with(".mzml.gz")) {
-                Err("Unsupported file type. Supported formats: .mzML, .mzML.gz".into())
+            } else if !EXTENSIONS
+                .iter()
+                .any(|e| name.strip_suffix(e).is_some_and(|stem| stem.ends_with('.')))
+            {
+                Err(format!(
+                    "Unsupported file type. Supported: {}, also gzipped",
+                    EXTENSIONS.join(", ")
+                ))
             } else {
                 Ok(Some(PathBuf::from(path)))
             }
@@ -348,11 +355,11 @@ impl<R: BufRead> Prompter<R> {
     }
 
     fn config(&mut self) -> Result<RunConfig, String> {
-        section("Input run (.mzML or .mzML.gz)");
-        let input = self.mzml_path("Path", false)?.unwrap_or_default();
+        section("Input run (mzML, mzXML, mzData, netCDF, MGF, MS1, MS2 or Thermo .raw)");
+        let input = self.run_path("Path", false)?.unwrap_or_default();
 
         section("Blank run to subtract from MS1 (optional)");
-        let blank = self.mzml_path("Path [none]", true)?;
+        let blank = self.run_path("Path [none]", true)?;
 
         section("Output file; its extension selects csv, tsv or json");
         let output = self.ask("Path [output.csv]", |a| {
@@ -411,7 +418,7 @@ pub fn interactive(input: impl BufRead) -> Result<Option<RunConfig>, String> {
         "Welcome to PASS-CLI (Pairwise Analyzer for Spectral Similarity) {}",
         pass_core::VERSION
     );
-    println!("All-vs-all spectral similarity of the MS1 and MS2 spectra in an mzML file.");
+    println!("All-vs-all spectral similarity of the MS1 and MS2 spectra of a run.");
     println!("Press Enter to accept the value in brackets.");
 
     let mut prompter = Prompter { input };

@@ -6,7 +6,7 @@ import { bus } from '../bus.js';
 import { usage } from '../telemetry.js';
 import { VirtualTable } from './table.js';
 import {
-  canvasBlob, check, clamp, fileStem, formatCount, formatPrecursor, frame, h, lutColor, matchedPeaks, metricLabel,
+  canvasBlob, check, clamp, fileStem, formatCount, formatPrecursor, frame, GESTURES, h, lutColor, matchedPeaks, metricLabel,
   niceStep, onThemeChange, pointerGestures, PRINT, saveBlob, saveCsv, section, sizeCanvas, theme,
 } from './util.js';
 
@@ -15,7 +15,7 @@ const MIN_SIDE = 240;
 /** Shortest window, in minutes. */
 const MIN_SPAN = 0.05;
 const DEFAULTS = { score: '0.7', width: '60' };
-const IDLE = 'Each block is a match of two ions, as long as they elute. Click one to compare them. Wheel: zoom. Drag: pan. Shift-drag: zoom to a box.';
+const IDLE = `Each block is a match of two ions, as long as they elute. Select one to compare them. ${GESTURES}`;
 
 const field = (id, label, control) => {
   control.id = id;

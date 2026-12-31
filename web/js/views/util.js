@@ -63,8 +63,11 @@ export const formatPrecursor = (mz) => (mz > 0 ? mz.toFixed(4) : 'unknown');
 
 export const formatPolarity = (polarity) => (polarity > 0 ? 'positive' : polarity < 0 ? 'negative' : 'unknown');
 
-/** An mzML file name without its extensions, for naming exports. */
-export const fileStem = (name) => name.replace(/\.mzml(\.gz)?$/i, '');
+/** Names of files that can be opened as a run; the engine tells the format from the content. */
+export const RUN_FILE = /\.((mzml|mzxml|mzdata(\.xml)?|cdf|mgf|ms1|ms2)(\.gz)?|raw)$/i;
+
+/** A run's file name without its extensions, for naming exports. */
+export const fileStem = (name) => name.replace(RUN_FILE, '');
 
 /**
  * A CSV field of text from a file or library. As in the engine's exports, a
@@ -283,6 +286,11 @@ export function confirmAction(message, title = 'Large file') {
     dialog.addEventListener('close', () => resolve(dialog.returnValue === 'ok'), { once: true });
   });
 }
+
+/** How the canvases are moved about, for their help texts. */
+export const GESTURES = matchMedia('(pointer: coarse)').matches
+  ? 'Pinch: zoom. Drag: pan.'
+  : 'Wheel: zoom. Drag: pan. Shift-drag: zoom to a box.';
 
 /**
  * Drag, pinch, wheel and click handling shared by the canvases. Coordinates are

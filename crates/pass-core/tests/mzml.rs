@@ -2,11 +2,15 @@ use flate2::{write::GzEncoder, Compression};
 use mzdata::spectrum::{bindata::BinaryCompressionType, ArrayType, BinaryDataArrayType, DataArray};
 use pass_core::{
     features::find,
-    mzml::{read_mzml, ReadStats},
+    input::{read_peaks, ReadStats},
     preprocess::load_with_raw,
     Error, Params, RawSpectrum,
 };
-use std::{fs, io::Write, path::PathBuf};
+use std::{
+    fs,
+    io::{Cursor, Write},
+    path::PathBuf,
+};
 
 const ZLIB: &str = "MS:1000574";
 const UNCOMPRESSED: &str = "MS:1000576";
@@ -25,7 +29,7 @@ fn data_file(name: &str) -> PathBuf {
 
 fn read(bytes: &[u8]) -> pass_core::Result<(ReadStats, Vec<RawSpectrum>)> {
     let mut spectra = Vec::new();
-    let stats = read_mzml(bytes, &mut |s| spectra.push(s))?;
+    let stats = read_peaks(Cursor::new(bytes), &mut |s| spectra.push(s))?;
     Ok((stats, spectra))
 }
 
@@ -130,7 +134,7 @@ fn reads_every_spectrum_of_the_reference_files() {
         let file = fs::File::open(data_file(name)).unwrap();
         let mut seen = 0;
         let mut previous = None;
-        let stats = read_mzml(file, &mut |s| {
+        let stats = read_peaks(file, &mut |s| {
             seen += 1;
             assert!(previous < Some(s.index), "{name}: out of file order");
             previous = Some(s.index);
@@ -382,8 +386,7 @@ fn rejects_input_that_is_not_mzml() {
     ] {
         format_message(input);
     }
-    let mzxml = b"<?xml version=\"1.0\"?><mzXML><msRun></msRun></mzXML>";
-    assert!(format_message(mzxml).contains("msconvert"));
+    assert!(format_message(b"<?xml version=\"1.0\"?><html></html>").contains("not recognised"));
 }
 
 /// A spectrum with a scan start time in minutes and a polarity term.
@@ -438,7 +441,7 @@ fn reads_polarity_and_keeps_every_spectrum_unprocessed() {
     assert_eq!(polarities, [1, 1, -1]);
 
     let params = Params::default();
-    let (dataset, raw) = load_with_raw(xml.as_bytes(), None::<&[u8]>, &params).unwrap();
+    let (dataset, raw) = load_with_raw(Cursor::new(xml.as_bytes()), None::<Cursor<&[u8]>>, &params).unwrap();
     assert_eq!(dataset.ms1.meta.iter().map(|m| m.polarity).collect::<Vec<_>>(), [1, -1]);
     assert!(dataset.warnings.iter().any(|w| w.contains("positive and negative")));
 
@@ -467,14 +470,14 @@ fn reads_polarity_and_keeps_every_spectrum_unprocessed() {
     assert_eq!(summary.instrument.as_deref(), Some("Q Exactive"));
     assert!(!summary.profile && !summary.compressed);
 
-    let (_, zipped) = load_with_raw(&gzip(xml.as_bytes())[..], None::<&[u8]>, &params).unwrap();
+    let (_, zipped) = load_with_raw(Cursor::new(gzip(xml.as_bytes())), None::<Cursor<&[u8]>>, &params).unwrap();
     assert!(zipped.summary().compressed);
 }
 
 #[test]
 fn extracts_ion_chromatograms_from_raw_ms1_peaks() {
     let xml = mixed_run();
-    let (_, raw) = load_with_raw(xml.as_bytes(), None::<&[u8]>, &Params::default()).unwrap();
+    let (_, raw) = load_with_raw(Cursor::new(xml.as_bytes()), None::<Cursor<&[u8]>>, &Params::default()).unwrap();
 
     let all = raw.xic(100.0, 0.01, 0.0, 0).unwrap();
     assert_eq!(all.index, [0, 2, 3]);
@@ -528,7 +531,7 @@ fn reads_isolation_windows_and_detects_ion_traps() {
                 timed(2, 2, 1.5, "+", &format!("{filter}{precursor}"), &peaks(&[50.0], &[1.0])),
             ],
         );
-        let (_, raw) = load_with_raw(xml.as_bytes(), None::<&[u8]>, &Params::default()).unwrap();
+        let (_, raw) = load_with_raw(Cursor::new(xml.as_bytes()), None::<Cursor<&[u8]>>, &Params::default()).unwrap();
         assert_eq!(raw.summary().low_resolution_ms2, low_resolution, "{filter}");
         assert_eq!(raw.purity(1, pass_core::Tolerance::default()), 0.6);
     }
@@ -551,7 +554,8 @@ fn features_are_compared_with_the_raw_ms1_of_the_blank() {
     let blank = document(&[timed(1, 1, 1.0, "+", "", &peaks(&[200.0, 250.0], &[50.0, 999.0]))]);
     let params = Params::default();
     let compare = |blank: &str| {
-        let (_, raw) = load_with_raw(sample.as_bytes(), Some(blank.as_bytes()), &params).unwrap();
+        let blank = Some(Cursor::new(blank.as_bytes()));
+        let (_, raw) = load_with_raw(Cursor::new(sample.as_bytes()), blank, &params).unwrap();
         find(&raw, params.ms1.tolerance, 1.0)
             .unwrap()
             .iter()

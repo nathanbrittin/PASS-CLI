@@ -6,10 +6,14 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+base64-simd = "0.8"
 colorous = "1"
 # Pure-Rust zlib: no C toolchain or CMake needed, and it builds for wasm32.
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 kodama = "0.3"
 mzdata = { version = "0.71", default-features = false, features = ["mzml", "miniz_oxide", "numpress"] }
+# Thermo .raw; mzLab's patched copy, see crates/vendor/opentfraw.
+opentfraw = { path = "../vendor/opentfraw" }
+quick-xml = "0.41"
 serde.workspace = true
 serde_json.workspace = true

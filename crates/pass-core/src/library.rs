@@ -432,7 +432,7 @@ fn comment_fields(comment: &str, entry: &mut Entry) {
 }
 
 /// `2+`, `1-`, `+2`, `3`. Anything else, such as `2+ and 3+`, is unknown.
-fn parse_charge(value: &str) -> (u8, i8) {
+pub(crate) fn parse_charge(value: &str) -> (u8, i8) {
     let value = value.trim();
     let sign = if value.starts_with('+') || value.ends_with('+') {
         1
@@ -470,7 +470,7 @@ fn adduct_charge(adduct: &str) -> (u8, i8) {
 
 /// Peaks of one line: `mz intensity`, several separated by `;`, with optional
 /// quoted annotations. False if the line is not that.
-fn push_peaks(line: &str, mz: &mut Vec<f64>, intensity: &mut Vec<f32>) -> bool {
+pub(crate) fn push_peaks(line: &str, mz: &mut Vec<f64>, intensity: &mut Vec<f32>) -> bool {
     let unquoted;
     let line = if line.contains('"') {
         unquoted = line.split('"').step_by(2).collect::<Vec<_>>().join(" ");

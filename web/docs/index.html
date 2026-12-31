@@ -42,7 +42,7 @@
 
 <h2 id="quick-start">Quick start</h2>
 <ol>
-<li><a href="../">Open PASS</a> and drop an <code>.mzML</code> or <code>.mzML.gz</code> file on the page. If you have a blank run, add it under <strong>Blank run (optional)</strong>. Press <strong>Analyze file</strong>.</li>
+<li><a href="../">Open PASS</a> and drop a run, such as an <code>.mzML</code> file, on the page. If you have a blank run, add it under <strong>Blank run (optional)</strong>. Press <strong>Analyze file</strong>.</li>
 <li>Read any warnings in the left column. If your MS2 spectra come from an ion trap, choose <strong>Ion trap (0.35 Da / 0 ppm)</strong> under <strong>Processing settings</strong> and press <strong>Read the file again</strong>.</li>
 <li>The comparison starts by itself. On the <strong>Data</strong> tab, look at the <strong>Heatmap</strong> or the <strong>Network</strong>, and click a cell or an edge to see the two spectra against each other.</li>
 <li>On the <strong>Annotate</strong> tab, load a preloaded library or your own MSP or MGF file and press <strong>Search library</strong>.</li>
@@ -61,9 +61,23 @@
 </ul>
 
 <h2 id="file-types">Which files open</h2>
-<p>PASS reads mzML and gzip-compressed mzML, with centroided or profile spectra, including numpress-compressed data. Profile spectra are centroided by PASS, but centroiding with the vendor's algorithm during conversion is preferable.</p>
-<p>It does not read mzXML or vendor files (<code>.raw</code>, <code>.d</code>, <code>.wiff</code>, <code>.lcd</code> and others). Convert them with <a href="https://proteowizard.sourceforge.io/">ProteoWizard msconvert</a>:</p>
-<pre><code>msconvert input.raw --mzML --filter "peakPicking vendor msLevel=1-"</code></pre>
+<p>PASS reads these formats, each also gzipped except Thermo <code>.raw</code>. It recognises them from their content, not their name.</p>
+<div class="table-scroll" role="region" aria-label="File formats" tabindex="0">
+<table>
+<thead><tr><th scope="col">Format</th><th scope="col">Usual names</th><th scope="col">What it holds</th></tr></thead>
+<tbody>
+<tr><th scope="row">mzML</th><td><code>.mzML</code></td><td>The current standard; centroided or profile, numpress included. Prefer it when you can choose.</td></tr>
+<tr><th scope="row">mzXML, mzData</th><td><code>.mzXML</code>, <code>.mzData</code></td><td>The older XML standards.</td></tr>
+<tr><th scope="row">ANDI-MS netCDF</th><td><code>.cdf</code></td><td>GC-MS and LC-MS exports: MS1 spectra only.</td></tr>
+<tr><th scope="row">MGF</th><td><code>.mgf</code></td><td>Peak lists, usually MS2 only. Charge, polarity and retention time only where the file gives them.</td></tr>
+<tr><th scope="row">MS1, MS2</th><td><code>.ms1</code>, <code>.ms2</code></td><td>Text peak lists of one MS level, without polarity.</td></tr>
+<tr><th scope="row">Thermo raw</th><td><code>.raw</code></td><td>Read directly, with the centroids the instrument stored.</td></tr>
+</tbody>
+</table>
+</div>
+<p>A truncated or inconsistent file is refused rather than read in part. MS1 and MS2 text files do not say how long they are, so a cut in them cannot be noticed. Profile spectra are centroided by PASS, but centroiding with the vendor's algorithm during conversion is preferable.</p>
+<p>It does not read other vendors' files (<code>.d</code>, <code>.wiff</code>, <code>.lcd</code>, Waters <code>.raw</code> folders and others). Convert them with <a href="https://proteowizard.sourceforge.io/">ProteoWizard msconvert</a>:</p>
+<pre><code>msconvert input --mzML --filter "peakPicking vendor msLevel=1-"</code></pre>
 <p>Unpack archives such as <code>.zip</code> first. PASS analyses one run at a time.</p>
 
 <h2 id="browser">Browser and file size</h2>

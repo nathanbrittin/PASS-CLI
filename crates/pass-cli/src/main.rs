@@ -10,7 +10,9 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-const USAGE: &str = "All-vs-all spectral similarity for LC-MS mzML files.
+const USAGE: &str = "All-vs-all spectral similarity for LC-MS runs.
+The input may be mzML, mzXML, mzData, netCDF (.cdf), MGF, MS1 or MS2, also gzipped,
+or a Thermo .raw file.
 
 Usage:
   pass-cli                      answer questions interactively

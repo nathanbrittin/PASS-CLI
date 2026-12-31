@@ -1,0 +1,369 @@
+//! Reading runs. The format is recognised from the content, not the file name,
+//! and may be gzip-compressed: mzML, mzXML, mzData, ANDI-MS netCDF, MGF, MS1
+//! and MS2.
+//!
+//! A damaged or truncated file is an error, never a shorter run, as far as the
+//! format lets that be told: MS1 and MS2 text files declare no length.
+
+mod mzml;
+mod netcdf;
+mod text;
+mod thermo;
+mod xml;
+
+use crate::{Error, RawSpectrum, Result};
+use flate2::{read::MultiGzDecoder, Decompress, FlushDecompress, Status};
+use std::io::{self, BufReader, Read, Seek};
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ReadStats {
+    /// Spectra with peaks.
+    pub spectra: u32,
+    /// MS1 and MS2 spectra without peaks.
+    pub empty: u32,
+    /// Spectra that are neither MS1 nor MS2 (never handed to a sink).
+    pub other_level: u32,
+}
+
+/// What the file says about the run as a whole.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RunInfo {
+    pub stats: ReadStats,
+    /// Instrument model named in the file; never empty.
+    pub instrument: Option<String>,
+    /// The input was gzip-compressed.
+    pub gzip: bool,
+}
+
+const GZIP_MAGIC: [u8; 2] = [0x1f, 0x8b];
+/// Bytes inspected to recognise the format.
+const HEAD_BYTES: usize = 16 * 1024;
+const BUFFER_BYTES: usize = 64 * 1024;
+/// Trailing non-whitespace bytes kept; must hold `</indexedmzML>`.
+const TAIL_BYTES: usize = 32;
+
+const READABLE: &str = "PASS reads mzML, mzXML, mzData, netCDF (.cdf), MGF, MS1, MS2 and Thermo .raw";
+
+/// Usual file name extensions of those formats, lower case; each may be
+/// followed by `.gz`, except `raw`. Reading goes by content, not by name.
+pub const EXTENSIONS: [&str; 9] = [
+    "mzml",
+    "mzxml",
+    "mzdata",
+    "mzdata.xml",
+    "cdf",
+    "mgf",
+    "ms1",
+    "ms2",
+    "raw",
+];
+
+/// Calls `sink` once per non-empty MS1 or MS2 spectrum, in file order.
+///
+/// Returns `Error::Format` for anything that would otherwise yield silently
+/// wrong or partial data: an unknown format, a truncated file, an undecodable
+/// array, unequal m/z and intensity lengths, non-finite values.
+///
+/// Truncation is only detectable at the end of the input, so the sink may have
+/// received spectra before an error is returned; discard them in that case.
+pub fn read_peaks<R: Read + Seek>(reader: R, sink: &mut dyn FnMut(RawSpectrum)) -> Result<ReadStats> {
+    let info = read_run(reader, &mut |spectrum| {
+        if !spectrum.mz.is_empty() {
+            sink(spectrum);
+        }
+        Ok(())
+    })?;
+    Ok(info.stats)
+}
+
+/// As [`read_peaks`], but `sink` also receives MS1 and MS2 spectra without
+/// peaks, and may stop the reading with an error.
+pub fn read_run<R: Read + Seek>(mut reader: R, sink: &mut dyn FnMut(RawSpectrum) -> Result<()>) -> Result<RunInfo> {
+    let magic = read_prefix(&mut reader, thermo::MAGIC.len())?;
+    let gzip = magic.starts_with(&GZIP_MAGIC);
+    let mut output = Output {
+        sink,
+        stats: ReadStats::default(),
+        instrument: None,
+    };
+    let output = if magic == thermo::MAGIC {
+        thermo::read(reader, &mut output)?;
+        output
+    } else {
+        let source = io::Cursor::new(magic).chain(reader);
+        if gzip {
+            read_document(Tracked::new(MultiGzDecoder::new(source), true), output)
+        } else {
+            read_document(Tracked::new(source, false), output)
+        }?
+    };
+    Ok(RunInfo {
+        stats: output.stats,
+        instrument: output.instrument,
+        gzip,
+    })
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Format {
+    Mzml,
+    Mzxml,
+    Mzdata,
+    NetCdf,
+    Mgf,
+    /// MS1 or MS2 text.
+    Msn,
+}
+
+fn read_document<'a, R: Read>(mut source: Tracked<R>, mut output: Output<'a>) -> Result<Output<'a>> {
+    let head = read_prefix(&mut source, HEAD_BYTES);
+    source.check()?;
+    let head = head?;
+    let format = recognise(&head)?;
+
+    // A parser turns read failures into syntax errors (or end of input), so the
+    // recorded I/O error takes precedence over whatever it reports.
+    let input = io::Cursor::new(head).chain(&mut source);
+    let buffered = |input| BufReader::with_capacity(BUFFER_BYTES, input);
+    let mut declared = None;
+    let parsed = match format {
+        Format::Mzml => mzml::read(input, &mut output).map(|list| declared = Some(list)),
+        Format::Mzxml => xml::read_mzxml(buffered(input), &mut output),
+        Format::Mzdata => xml::read_mzdata(buffered(input), &mut output),
+        Format::NetCdf => netcdf::read(input, &mut output),
+        Format::Mgf => text::read_mgf(buffered(input), &mut output),
+        Format::Msn => text::read_msn(buffered(input), &mut output),
+    };
+    source.check()?;
+    parsed?;
+
+    // The rest of a gzip stream carries its checksum.
+    let rest = io::copy(&mut source, &mut io::sink());
+    source.check()?;
+    rest?;
+
+    if let Some(list) = declared {
+        list.verify(source.ends_with(b"</mzML>") || source.ends_with(b"</indexedmzML>"))?;
+    }
+    Ok(output)
+}
+
+fn recognise(head: &[u8]) -> Result<Format> {
+    if head.is_empty() {
+        return Err(format_error("the file is empty"));
+    }
+    if head.starts_with(b"CDF\x01") || head.starts_with(b"CDF\x02") {
+        return Ok(Format::NetCdf);
+    }
+    // Only a gzipped one reaches here: its reader must jump about in the file.
+    if head.starts_with(thermo::MAGIC) {
+        return Err(format_error("unpack the .raw file first; it cannot be read gzipped"));
+    }
+    if head.starts_with(b"\x89HDF") {
+        return Err(Error::Format(format!(
+            "HDF5 files (mzMLb, mz5, netCDF-4) are not read; {READABLE}"
+        )));
+    }
+    let unknown = || Error::Format(format!("the format of this file is not recognised; {READABLE}"));
+    let mut rest = head.strip_prefix(b"\xef\xbb\xbf").unwrap_or(head).trim_ascii_start();
+    if !rest.starts_with(b"<") {
+        let lines = || {
+            head.split(|&b| b == b'\n')
+                .map(<[u8]>::trim_ascii)
+                .filter(|line| !line.is_empty() && !b"#;!/".contains(&line[0]))
+        };
+        return if lines().any(|line| line.eq_ignore_ascii_case(b"BEGIN IONS")) {
+            Ok(Format::Mgf)
+        } else if lines()
+            .next()
+            .is_some_and(|line| matches!(line, [b'H' | b'S', b'\t' | b' ', ..]))
+        {
+            Ok(Format::Msn)
+        } else {
+            Err(unknown())
+        };
+    }
+    loop {
+        rest = rest.trim_ascii_start();
+        let end: &[u8] = if rest.starts_with(b"<?") {
+            b"?>"
+        } else if rest.starts_with(b"<!--") {
+            b"-->"
+        } else if rest.starts_with(b"<!") {
+            b">"
+        } else {
+            break;
+        };
+        match rest.windows(end.len()).position(|w| w == end) {
+            Some(at) => rest = &rest[at + end.len()..],
+            None => break,
+        }
+    }
+    let is_element = |name: &[u8]| {
+        rest.strip_prefix(name)
+            .and_then(|after| after.first())
+            .is_some_and(|&b| b == b'>' || b.is_ascii_whitespace())
+    };
+    if is_element(b"<mzML") || is_element(b"<indexedmzML") {
+        Ok(Format::Mzml)
+    } else if is_element(b"<mzXML") || is_element(b"<msRun") {
+        Ok(Format::Mzxml)
+    } else if is_element(b"<mzData") {
+        Ok(Format::Mzdata)
+    } else {
+        Err(unknown())
+    }
+}
+
+/// Where every reader puts its spectra: the checks and totals are the same for
+/// all formats.
+struct Output<'a> {
+    sink: &'a mut dyn FnMut(RawSpectrum) -> Result<()>,
+    stats: ReadStats,
+    instrument: Option<String>,
+}
+
+impl Output<'_> {
+    /// `raw.mz` may be in any order. A `tic` or `bpi` of NaN is computed.
+    fn emit(&mut self, mut raw: RawSpectrum) -> Result<()> {
+        let fail = |reason: String| Error::Format(format!("spectrum {} (scan {}): {reason}", raw.index, raw.scan));
+        if raw.mz.len() != raw.intensity.len() {
+            return Err(fail(format!(
+                "{} m/z values but {} intensities",
+                raw.mz.len(),
+                raw.intensity.len()
+            )));
+        }
+        if !raw.mz.iter().all(|v| v.is_finite()) {
+            return Err(fail("an m/z value is not a finite number".to_owned()));
+        }
+        if !raw.intensity.iter().all(|v| v.is_finite()) {
+            return Err(fail("an intensity is not a finite number".to_owned()));
+        }
+        if !raw.mz.is_sorted() {
+            let mut peaks: Vec<(f64, f32)> = raw.mz.iter().copied().zip(raw.intensity).collect();
+            peaks.sort_by(|a, b| a.0.total_cmp(&b.0));
+            (raw.mz, raw.intensity) = peaks.into_iter().unzip();
+        }
+        if !raw.tic.is_finite() {
+            raw.tic = raw.intensity.iter().map(|&v| f64::from(v)).sum::<f64>() as f32;
+        }
+        if !raw.bpi.is_finite() {
+            raw.bpi = raw.intensity.iter().copied().fold(0.0, f32::max);
+        }
+        if raw.mz.is_empty() {
+            self.stats.empty += 1;
+        } else {
+            self.stats.spectra += 1;
+        }
+        (self.sink)(raw)
+    }
+
+    /// A spectrum that is neither MS1 nor MS2.
+    fn skip(&mut self) {
+        self.stats.other_level += 1;
+    }
+}
+
+fn format_error(message: &str) -> Error {
+    Error::Format(message.to_owned())
+}
+
+fn read_prefix(reader: &mut impl Read, len: usize) -> io::Result<Vec<u8>> {
+    let mut prefix = Vec::with_capacity(len);
+    reader.take(len as u64).read_to_end(&mut prefix)?;
+    Ok(prefix)
+}
+
+/// Records what a parser cannot report: read errors and how the input ends.
+struct Tracked<R> {
+    inner: R,
+    gzip: bool,
+    error: Option<io::Error>,
+    /// Last non-whitespace bytes seen, right-aligned.
+    tail: [u8; TAIL_BYTES],
+}
+
+impl<R: Read> Tracked<R> {
+    fn new(inner: R, gzip: bool) -> Self {
+        Tracked {
+            inner,
+            gzip,
+            error: None,
+            tail: [0; TAIL_BYTES],
+        }
+    }
+
+    fn check(&mut self) -> Result<()> {
+        let Some(error) = self.error.take() else {
+            return Ok(());
+        };
+        let corrupt = matches!(
+            error.kind(),
+            io::ErrorKind::InvalidData | io::ErrorKind::InvalidInput | io::ErrorKind::UnexpectedEof
+        );
+        Err(if self.gzip && corrupt {
+            Error::Format(format!("the gzip data is truncated or corrupt ({error})"))
+        } else {
+            Error::Io(error)
+        })
+    }
+
+    fn ends_with(&self, end: &[u8]) -> bool {
+        self.tail.ends_with(end)
+    }
+}
+
+impl<R: Read> Read for Tracked<R> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        match self.inner.read(buf) {
+            Ok(n) => {
+                let mut fresh = [0; TAIL_BYTES];
+                let mut start = TAIL_BYTES;
+                let last = buf[..n].iter().rev().filter(|b| !b.is_ascii_whitespace());
+                for &b in last.take(TAIL_BYTES) {
+                    start -= 1;
+                    fresh[start] = b;
+                }
+                self.tail.copy_within(TAIL_BYTES - start.., 0);
+                self.tail[start..].copy_from_slice(&fresh[start..]);
+                Ok(n)
+            }
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => Err(e),
+            Err(e) => {
+                let kind = e.kind();
+                self.error = Some(e);
+                Err(kind.into())
+            }
+        }
+    }
+}
+
+/// Inflates a complete zlib stream; a truncated one is an error.
+fn inflate(data: &[u8]) -> std::result::Result<Vec<u8>, String> {
+    let corrupt = || "a binary array has truncated or corrupt zlib data".to_owned();
+    let mut decoder = Decompress::new(true);
+    let mut out = Vec::with_capacity(data.len() * 2 + 64);
+    loop {
+        let before = (decoder.total_in(), decoder.total_out());
+        let status = decoder
+            .decompress_vec(&data[before.0 as usize..], &mut out, FlushDecompress::None)
+            .map_err(|_| corrupt())?;
+        if status == Status::StreamEnd {
+            return Ok(out);
+        }
+        if out.len() == out.capacity() {
+            out.reserve(out.len());
+        } else if (decoder.total_in(), decoder.total_out()) == before {
+            return Err(corrupt());
+        }
+    }
+}
+
+fn numbers<const N: usize, T>(bytes: &[u8], value: impl Fn([u8; N]) -> T) -> std::result::Result<Vec<T>, String> {
+    let (chunks, rest) = bytes.as_chunks::<N>();
+    if !rest.is_empty() {
+        return Err("a binary array ends in the middle of a number".to_owned());
+    }
+    Ok(chunks.iter().map(|&chunk| value(chunk)).collect())
+}

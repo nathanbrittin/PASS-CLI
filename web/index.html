@@ -5,8 +5,17 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://pubchem.ncbi.nlm.nih.gov; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
-  <meta name="description" content="All-vs-all spectral similarity, raw-data browsing and library search for LC-MS mzML files, computed entirely in your browser. Your files are never uploaded.">
+  <meta name="description" content="All-vs-all spectral similarity, raw-data browsing and library search for mass spectrometry runs, computed entirely in your browser. Your files are never uploaded.">
   <title>PASS: Pairwise Analyzer for Spectral Similarity</title>
+  <link rel="canonical" href="https://passms.org/">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://passms.org/">
+  <meta property="og:title" content="PASS: Pairwise Analyzer for Spectral Similarity">
+  <meta property="og:description" content="Compare every spectrum of an LC-MS run with every other, search spectral libraries and browse the raw data, all in your browser.">
+  <meta property="og:image" content="https://passms.org/preview.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="css/app.css">
   <link rel="stylesheet" href="css/compare.css">
@@ -127,15 +136,15 @@
         </div>
         <p class="lede">See which spectra in your run look alike. PASS compares every spectrum with every other, groups similar ones into a network, and can suggest candidate names from a spectral library.</p>
         <label id="drop-zone" class="drop-zone">
-          <input type="file" id="file" class="sr-only" accept=".mzml,.mzML,.gz">
-          <span class="drop-title">Drop an .mzML or .mzML.gz file here</span>
-          <span class="drop-sub">or click to choose a file</span>
+          <input type="file" id="file" class="sr-only" accept=".mzml,.mzxml,.mzdata,.xml,.cdf,.mgf,.ms1,.ms2,.raw,.gz">
+          <span class="drop-title">Drop a run here</span>
+          <span class="drop-sub">mzML, mzXML, mzData, netCDF, MGF, MS1, MS2 (also gzipped) or Thermo .raw — or click to choose</span>
           <span id="file-name" class="drop-file"></span>
         </label>
         <div class="start-row">
           <div class="field">
             <label for="blank">Blank run (optional)</label>
-            <input type="file" id="blank" accept=".mzml,.mzML,.gz" aria-describedby="blank-help">
+            <input type="file" id="blank" accept=".mzml,.mzxml,.mzdata,.xml,.cdf,.mgf,.ms1,.ms2,.raw,.gz" aria-describedby="blank-help">
             <span id="blank-help" class="help">Removes MS1 ions that are also present in this blank.</span>
             <button type="button" id="blank-clear" class="ghost small" hidden>Remove blank</button>
           </div>
@@ -147,9 +156,9 @@
         <p class="help">No file at hand? The example is a small made-up run with a few groups of related compounds.</p>
         <p id="file-note" class="notice warn" role="status" hidden></p>
         <details>
-          <summary>Have a vendor (.raw, .d, .wiff, .lcd) or mzXML file?</summary>
-          <p>Convert it to mzML with <a href="https://proteowizard.sourceforge.io/" rel="noopener noreferrer" target="_blank">ProteoWizard msconvert</a>, using the vendor's peak picking:</p>
-          <pre class="cite">msconvert input.raw --mzML --filter "peakPicking vendor msLevel=1-"</pre>
+          <summary>Have a Bruker, Agilent, Sciex, Waters or Shimadzu file?</summary>
+          <p>Thermo <code>.raw</code> files open directly. Convert other vendors' files (<code>.d</code>, <code>.wiff</code>, <code>.lcd</code>, Waters <code>.raw</code> folders) to mzML with <a href="https://proteowizard.sourceforge.io/" rel="noopener noreferrer" target="_blank">ProteoWizard msconvert</a>, using the vendor's peak picking:</p>
+          <pre class="cite">msconvert input --mzML --filter "peakPicking vendor msLevel=1-"</pre>
         </details>
         <p class="privacy"><strong>Your files stay on this computer.</strong> They are read and analysed inside your browser; files and their names are never uploaded.</p>
       </div>
