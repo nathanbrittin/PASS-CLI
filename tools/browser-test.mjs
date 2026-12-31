@@ -65,7 +65,9 @@ function onMessage({ data }) {
     errors.push(exception?.description ?? text);
   } else if (method === 'Runtime.consoleAPICalled' && params.type === 'error') {
     errors.push(params.args.map((a) => a.value ?? a.description).join(' '));
-  } else if (method === 'Log.entryAdded' && params.entry.level === 'error') {
+  } else if (method === 'Log.entryAdded' && params.entry.level === 'error'
+      // The preloaded libraries are only built for the published site.
+      && !params.entry.url?.includes('/libraries/built/')) {
     errors.push(`${params.entry.text} ${params.entry.url ?? ''}`);
   } else if (method === 'Target.attachedToTarget') {
     // Workers report their errors in their own sessions.
