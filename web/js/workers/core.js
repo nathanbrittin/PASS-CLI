@@ -558,6 +558,40 @@ const METHODS = {
     return { value: { levels, warnings: session.warnings(), run }, transfer };
   },
 
+  /**
+   * Seconds that `analyze` will spend scoring, for all peaks and for each
+   * `topN` strongest, measured on two blocks of the run.
+   */
+  async estimate(op, { level, metric, order, mergeRepeats, mergeRtWindow, topN }) {
+    const run = dataset();
+    const name = run.metric(level, metric);
+    const { spectra } = comparedSpectra(run, level, mergeRepeats && level === 2 ? Number(mergeRtWindow) : null);
+    const n = spectra.length;
+    const view = run.view(level, name, spectra);
+    try {
+      const size = Math.min(blockSize(n), Math.floor(n / 2));
+      const block = (at) => [at, Math.min(n, at + size)];
+      const rows = block(Math.max(0, Math.floor(n / 3) - size));
+      const cols = block(Math.max(rows[1], Math.floor((2 * n) / 3)));
+      // Clustering scores every pair once more, to order the spectra.
+      const passes = order === 'cluster' ? 2 : 1;
+      // Moving blocks between workers and merging their results come on top of
+      // scoring: a run of 38,000 spectra took 1.35 times the sample's figure.
+      const scale = (1.35 * passes * (n * (n + 1)) / 2) / (pairCount(rows, cols) * Math.max(1, pool.size));
+      const seconds = [];
+      for (const top of [null, ...topN]) {
+        const ms = await pool.run(op, () => {
+          const { a, b, transfer } = packBlocks(view, rows, cols);
+          return { message: { kind: 'sample', a, b, metric: name, level: view.levelJson(), topN: top }, transfer };
+        });
+        seconds.push((ms * scale) / 1000);
+      }
+      return { value: seconds };
+    } finally {
+      release(view);
+    }
+  },
+
   async analyze(op, { analysisId, level, metric, order, maxSize, minMatched, mergeRepeats, mergeRtWindow }) {
     const run = dataset();
     if (level !== 1 && level !== 2) throw new Error('The MS level must be 1 or 2.');

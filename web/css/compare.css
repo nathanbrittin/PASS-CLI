@@ -10,6 +10,9 @@
 .compare-tabrow { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.75rem; border-bottom: 2px solid var(--border); margin-bottom: 0.5rem; }
 .compare-tabrow > .tabs { flex: 1 1 auto; flex-wrap: wrap; border: 0; margin: 0; }
 .compare-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; padding-bottom: 0.2rem; }
+.compare-question { max-width: 46rem; margin: 1rem auto; padding: 1rem 1.25rem; border: 2px solid var(--border); border-radius: 0.6rem; }
+.compare-question h3 { margin: 0 0 0.5rem; }
+.compare-choices { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0.75rem 0; }
 .compare-tools button { font-size: 0.875rem; padding: 0.2rem 0.6rem; }
 .compare-network { min-width: 0; }
 .compare-results { display: flex; flex-direction: column; min-width: 0; }

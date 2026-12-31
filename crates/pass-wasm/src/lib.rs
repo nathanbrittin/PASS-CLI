@@ -874,6 +874,27 @@ pub fn score_block(
     Ok(tile::score_block(&scorer, &a, a_start as usize, b, b_start as usize, &options).to_bytes())
 }
 
+/// Scores one block against another as [`score_block`] does, and discards the
+/// result: the caller times it to say how long a whole level will take. With
+/// `top_n`, only that many peaks per spectrum.
+#[wasm_bindgen(js_name = scoreSample)]
+pub fn score_sample(a: &[u8], b: &[u8], metric: &str, level_json: &str, top_n: Option<u32>) -> Result<(), JsError> {
+    let (scorer, level) = scoring(metric, level_json)?;
+    let read = |block: &[u8]| {
+        let set =
+            SpectrumSet::from_bytes(block).ok_or_else(|| error("a calculation worker received malformed data"))?;
+        let set = match top_n {
+            Some(n) => set.strongest(n as usize),
+            None => set,
+        };
+        Ok::<_, JsError>(weigh(&set, scorer.metric, &level))
+    };
+    let (a, b) = (read(a)?, read(b)?);
+    let options = reduce_options(a.len() + b.len(), 0, 0.7, 0.5, 10, 6, 6);
+    std::hint::black_box(tile::score_block(&scorer, &a, 0, &b, a.len(), &options));
+    Ok(())
+}
+
 #[wasm_bindgen]
 pub struct TileScores {
     tile: tile::Tile,

@@ -331,6 +331,16 @@ export class Engine {
   }
 
   /**
+   * Seconds `analyze` of the same request will take: first with all peaks, then
+   * with each of the `topN` strongest peaks per spectrum.
+   */
+  async estimate({ level, metric, order = 'run', mergeRepeats = false, mergeRtWindow = 0.5 }, topN) {
+    const core = this.#requireCore();
+    this.#startScorers();
+    return core.call(this.#nextId++, 'estimate', { level, metric, order, mergeRepeats, mergeRtWindow, topN });
+  }
+
+  /**
    * The spectra behind one display position: its whole repeat group, or just
    * the one spectrum when repeats were not merged.
    * @param {Analysis} analysis
@@ -572,7 +582,7 @@ export class Engine {
     this.#loader?.close(abortError());
     this.#loader = null;
     this.#utility?.abort(['loadLibrary']);
-    const cancellable = ['analyze', 'elution', 'network', 'export', 'loadLibrary', 'searchLibrary'];
+    const cancellable = ['analyze', 'estimate', 'elution', 'network', 'export', 'loadLibrary', 'searchLibrary'];
     if (this.#core?.abort(cancellable) && this.#scorers) {
       // Only termination stops a worker mid-computation. Replace them at once:
       // a pending tile call still needs workers.

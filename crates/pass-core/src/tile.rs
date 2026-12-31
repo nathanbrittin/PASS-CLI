@@ -3,7 +3,7 @@
 //! [`Accumulator`]. The n x n matrix is never materialised.
 
 use crate::graph::Edge;
-use crate::similarity::{Scorer, Scratch, Weighted};
+use crate::similarity::{Scorer, Weighted};
 use crate::SpectrumSet;
 use std::ops::Range;
 
@@ -26,14 +26,15 @@ pub fn score_tile(scorer: &Scorer, a: &Weighted, b: &Weighted) -> Tile {
     let (rows, cols) = (a.len(), b.len());
     let mut values = Vec::with_capacity(rows * cols);
     let mut matched = Vec::with_capacity(rows * cols);
-    let mut scratch = Scratch::default();
-    for i in 0..rows {
-        for j in 0..cols {
-            let score = scorer.score(a, i, b, j, &mut scratch);
-            values.push(score.value);
-            matched.push(saturate(score.matched));
-        }
-    }
+    scorer.score_rows(
+        a,
+        b,
+        |_| 0,
+        |_, scores| {
+            values.extend(scores.iter().map(|score| score.value));
+            matched.extend(scores.iter().map(|score| saturate(score.matched)));
+        },
+    );
     Tile {
         rows,
         cols,
@@ -336,22 +337,25 @@ pub fn score_block(
     let mut degree = vec![0u32; b_local + nb];
     let mut histogram = vec![0u64; HISTOGRAM_BINS];
     let mut top = TopK::new(b_local + nb, options.edge_top_k, options.edge_min_matched);
-    let mut scratch = Scratch::default();
+    // Overview column of each spectrum of `b`; empty without an overview.
+    let column: Vec<usize> = (0..if options.overview_px == 0 { 0 } else { nb })
+        .map(|j| pixel_of(b_start + j, options.n, options.overview_px) - cols.start)
+        .collect();
+    let first = |i| if same { i + 1 } else { 0 };
 
-    for i in 0..na {
+    scorer.score_rows(a, b, first, |i, scores| {
         let global_i = a_start + i;
         let row = if options.overview_px == 0 {
             None
         } else {
             Some((pixel_of(global_i, options.n, options.overview_px) - rows.start) * width)
         };
-        for j in if same { i + 1 } else { 0 }..nb {
+        for (j, score) in scores.iter().enumerate().skip(first(i)) {
             let global_j = b_start + j;
-            let score = scorer.score(a, i, b, j, &mut scratch);
             let counts = score.matched >= options.min_matched;
             let value = if counts { score.value } else { 0.0 };
             if let Some(row) = row {
-                let cell = &mut pixels[row + pixel_of(global_j, options.n, options.overview_px) - cols.start];
+                let cell = &mut pixels[row + column[j]];
                 *cell = cell.max(value);
             }
             histogram[((value * HISTOGRAM_BINS as f32) as usize).min(HISTOGRAM_BINS - 1)] += 1;
@@ -382,7 +386,7 @@ pub fn score_block(
                 );
             }
         }
-    }
+    });
 
     let edges = top.edges(|local| if local < na { a_start + local } else { b_start + local - na } as u32);
     let degree_b = if same { Vec::new() } else { degree.split_off(na) };

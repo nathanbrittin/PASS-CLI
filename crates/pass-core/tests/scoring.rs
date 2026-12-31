@@ -2,6 +2,7 @@
 
 use pass_core::preprocess::{Dataset, Preparer};
 use pass_core::similarity::{weigh, PeakMatch, Score, Scorer, Scratch, Weighted};
+use pass_core::tile::score_tile;
 use pass_core::{LevelParams, Metric, Params, PrecursorRemoval, RawSpectrum, SpectrumMeta, SpectrumSet, Tolerance};
 
 fn set(spectra: &[(f32, &[(f32, f32)])]) -> SpectrumSet {
@@ -511,5 +512,78 @@ fn identical_spectra_score_one_with_default_filters() {
         };
         let w = weigh(&data.ms2, scorer.metric, &params.ms2);
         close(scorer.score(&w, 0, &w, 1, &mut Scratch::default()).value, 1.0);
+    }
+}
+
+/// Whole blocks are scored through an index of peaks; every pair must come out
+/// as it does on its own, to the bit.
+#[test]
+fn a_block_scores_exactly_as_its_pairs_do() {
+    // Spectra that collide often: peaks on a coarse grid with jitter below and
+    // above the tolerance, neutral losses in common, some precursors unknown.
+    let mut state = 0x9e37_79b9_7f4a_7c15u64;
+    let mut random = move |n: u32| {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        (state % u64::from(n)) as u32
+    };
+    let mut set = SpectrumSet::default();
+    for i in 0..90 {
+        let precursor = if i % 11 == 0 {
+            0.0
+        } else {
+            300.0 + random(12) as f32 * 7.0 + random(3) as f32 * 0.004
+        };
+        let mut mz: Vec<f32> = (0..random(40))
+            .map(|_| 100.0 + random(60) as f32 * 7.0 + random(9) as f32 * 0.004)
+            .collect();
+        mz.sort_by(f32::total_cmp);
+        let intensity: Vec<f32> = mz.iter().map(|_| 1.0 + random(5) as f32).collect();
+        set.push(
+            SpectrumMeta {
+                precursor_mz: precursor,
+                polarity: [1, 1, 1, 0, -1][random(5) as usize],
+                ..Default::default()
+            },
+            &mz,
+            &intensity,
+        );
+    }
+    let (rows, columns) = (set.slice(0..40), set.slice(30..90));
+    for tolerance in [Tolerance { da: 0.01, ppm: 10.0 }, Tolerance { da: 0.0, ppm: 40.0 }] {
+        for metric in [
+            "cosine",
+            "weighted-cosine",
+            "entropy",
+            "bray-curtis",
+            "modified-cosine",
+            "modified-weighted-cosine",
+            "modified-entropy",
+            "modified-bray-curtis",
+        ] {
+            let scorer = Scorer {
+                metric: metric.parse().unwrap(),
+                tolerance,
+            };
+            let (a, b) = (weighted(&rows, scorer.metric), weighted(&columns, scorer.metric));
+            let tile = score_tile(&scorer, &a, &b);
+            let mut scratch = Scratch::default();
+            let mut alike = 0;
+            for i in 0..a.len() {
+                for j in 0..b.len() {
+                    let alone = scorer.score(&a, i, &b, j, &mut scratch);
+                    let at = i * b.len() + j;
+                    assert_eq!(
+                        (tile.values[at].to_bits(), u32::from(tile.matched[at])),
+                        (alone.value.to_bits(), alone.matched),
+                        "{metric}, ppm {}, pair {i} {j}",
+                        tolerance.ppm
+                    );
+                    alike += u32::from(alone.matched > 1);
+                }
+            }
+            assert!(alike > 100, "{metric}: the spectra hardly ever match");
+        }
     }
 }

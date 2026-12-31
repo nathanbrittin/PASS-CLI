@@ -673,6 +673,12 @@ function onAnalysis(analysis, levelInfo, lut, params) {
   if (compare.showsNetwork()) network.compute();
 }
 
+/** The user chose a faster comparison: read the run again with fewer peaks. */
+function onFewerPeaks(level, topN) {
+  settings.assign({ [`ms${level}.top_n`]: topN });
+  load(state.loaded.file, state.blank);
+}
+
 /** The Network view of the comparison came to the front. */
 function onNetwork() {
   usage.feature('network');
@@ -858,6 +864,7 @@ async function start() {
     onError: showError,
     onAnalysis,
     onNetwork,
+    onFewerPeaks,
   });
   network = new NetworkView({
     root: compare.networkRoot,

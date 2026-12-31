@@ -112,6 +112,31 @@ impl SpectrumSet {
         out
     }
 
+    /// Copy with only the `n` most intense peaks of each spectrum, ties going to
+    /// the lower m/z, as `LevelParams::top_n` keeps them.
+    pub fn strongest(&self, n: usize) -> SpectrumSet {
+        let mut out = SpectrumSet {
+            offsets: vec![0],
+            meta: self.meta.clone(),
+            ..Default::default()
+        };
+        let mut order: Vec<usize> = Vec::new();
+        for i in 0..self.len() {
+            let (mz, intensity) = self.peaks(i);
+            order.clear();
+            order.extend(0..mz.len());
+            if order.len() > n {
+                order.sort_unstable_by(|&a, &b| intensity[b].total_cmp(&intensity[a]).then(a.cmp(&b)));
+                order.truncate(n);
+                order.sort_unstable();
+            }
+            out.mz.extend(order.iter().map(|&k| mz[k]));
+            out.intensity.extend(order.iter().map(|&k| intensity[k]));
+            out.offsets.push(out.mz.len() as u32);
+        }
+        out
+    }
+
     /// Copy of a contiguous block of spectra.
     pub fn slice(&self, spectra: Range<usize>) -> SpectrumSet {
         let peaks = self.offsets[spectra.start] as usize..self.offsets[spectra.end] as usize;
