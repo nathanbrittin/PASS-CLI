@@ -7,6 +7,7 @@
 - A file that is cut off can be read as far as it is complete, on request: the refusal says how many spectra that is, and the run is labelled as partial. A `.raw` file cut in its last tables keeps every peak; one cut before its scan index cannot be recovered.
 - Runs can be mzXML, mzData, ANDI-MS netCDF (`.cdf`), MGF, MS1 or MS2 files as well as mzML, on the website and the command line.
 - Thermo `.raw` files open directly, without conversion.
+- Bruker (timsTOF and BAF) and Agilent MassHunter `.d` folders open directly: choose or drop the folder on the website, give its path on the command line. Targeted timsTOF runs and Agilent ion-mobility runs are refused.
 - A citation file, a link preview and a "page not found" page.
 - On phones, all tabs of the Data tab are visible and the plot help describes touch.
 - Enveda-180 as a preloaded library: 245,883 spectra of about 171,000 synthetic screening compounds.

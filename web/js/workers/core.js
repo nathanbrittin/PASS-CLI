@@ -529,17 +529,21 @@ const METHODS = {
 
   /** Called once per worker: the engine starts a fresh core for every file. */
   load(op, { file, blank, paramsJson }) {
+    // A run is one file, or a folder of them.
     const total = file.size + (blank?.size ?? 0);
     let done = 0;
     // Some formats read parts of a file twice.
     const count = (bytes) => op.progress('read', (done = Math.min(total, done + bytes)), total);
-    session = wasm.Session.load(
-      blockReader(file, count),
-      file.size,
-      blank ? blockReader(blank, count) : undefined,
-      blank?.size ?? 0,
-      paramsJson,
-    );
+    const rest = [blank ? blockReader(blank, count) : undefined, blank?.size ?? 0, paramsJson];
+    session = file.files
+      ? wasm.Session.loadFolder(
+        file.name,
+        file.files.map(({ path }) => path),
+        Float64Array.from(file.files, (part) => part.file.size),
+        file.files.map((part) => blockReader(part.file, count)),
+        ...rest,
+      )
+      : wasm.Session.load(blockReader(file, count), file.size, ...rest);
     networkDefaults = JSON.parse(session.paramsJson()).network;
     inputNames = { input: file.name, blank: blank?.name ?? null };
 

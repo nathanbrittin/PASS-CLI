@@ -1,0 +1,21 @@
+# Vendored from https://github.com/openreadout/openreadout at commit
+# f529b57666f8dc3f4d7c31942245f30e3b55ec51 (MIT OR Apache-2.0, ../LICENSE-*).
+# Sources unchanged; tests, examples and unused optional codecs left out.
+[package]
+name = "openreadout-agilent-ms"
+version = "0.5.0"
+edition = "2024"
+rust-version = "1.91"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/openreadout/openreadout"
+publish = false
+autotests = false
+autoexamples = false
+
+[lib]
+doctest = false
+
+[dependencies]
+openreadout-core = { path = "../openreadout-core" }
+openreadout-codecs = { path = "../openreadout-codecs", features = ["zstd", "deflate"] }
+serde_json = "1"

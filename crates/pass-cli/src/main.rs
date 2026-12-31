@@ -12,7 +12,7 @@ use std::process::ExitCode;
 
 const USAGE: &str = "All-vs-all spectral similarity for LC-MS runs.
 The input may be mzML, mzXML, mzData, netCDF (.cdf), MGF, MS1 or MS2, also gzipped,
-or a Thermo .raw file.
+or a Thermo .raw file, or a Bruker or Agilent .d folder.
 
 Usage:
   pass-cli                      answer questions interactively

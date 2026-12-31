@@ -14,6 +14,10 @@ kodama = "0.3"
 mzdata = { version = "0.71", default-features = false, features = ["mzml", "miniz_oxide", "numpress"] }
 # Thermo .raw; mzLab's patched copy, see crates/vendor/opentfraw.
 opentfraw = { path = "../vendor/opentfraw" }
+# Bruker and Agilent folders; see crates/vendor/openreadout.
+openreadout-agilent-ms = { path = "../vendor/openreadout/openreadout-agilent-ms" }
+openreadout-bruker-tims = { path = "../vendor/openreadout/openreadout-bruker-tims" }
+openreadout-core = { path = "../vendor/openreadout/openreadout-core" }
 quick-xml = "0.41"
 serde.workspace = true
 serde_json.workspace = true

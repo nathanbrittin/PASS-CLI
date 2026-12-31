@@ -10,15 +10,18 @@ mod explore;
 mod search;
 
 use pass_core::graph::{self, Edge, PairFilter};
-use pass_core::preprocess::{self, LevelSummary};
+use pass_core::input::{ByteSource, CachedSource, CallbackSource, Folder};
+use pass_core::preprocess::{self, Dataset, LevelSummary};
 use pass_core::raw::RawStore;
 use pass_core::repeats;
 use pass_core::similarity::{weigh, Scorer, Scratch, Weighted};
 use pass_core::tile::{self, ReduceOptions};
 use pass_core::{color, export, LevelParams, Metric, NetworkParams, Params, SpectrumMeta, SpectrumSet};
+use std::cell::RefCell;
 use std::fmt::Display;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::rc::Rc;
+use std::sync::Arc;
 use wasm_bindgen::prelude::*;
 use wasm_bindgen::JsCast;
 
@@ -103,10 +106,7 @@ impl BlockReader {
             let bytes: js_sys::Uint8Array = self
                 .read_at
                 .call2(&JsValue::NULL, &(start as f64).into(), &(length as f64).into())
-                .map_err(|e| {
-                    let message = e.dyn_ref::<js_sys::Error>().map(|e| String::from(e.message()));
-                    io::Error::other(message.unwrap_or_else(|| "could not read the file".into()))
-                })?
+                .map_err(thrown)?
                 .unchecked_into();
             if u64::from(bytes.length()) != length {
                 return Err(io::Error::other("the file changed while it was being read"));
@@ -150,6 +150,44 @@ impl Seek for BlockReader {
     }
 }
 
+thread_local! {
+    /// The readers of the files of the folder being loaded. A [`ByteSource`]
+    /// must be sendable between threads, which a JavaScript function is not,
+    /// so it finds its function here instead of holding it.
+    static FOLDER: RefCell<Vec<js_sys::Function>> = const { RefCell::new(Vec::new()) };
+}
+
+/// The file of `size` bytes read by `FOLDER[index]`.
+fn folder_file(index: usize, path: &str, size: u64) -> Arc<dyn ByteSource> {
+    let source = CallbackSource::new(path, size, move |offset, out: &mut [u8]| {
+        let length = (out.len() as u64).min(size.saturating_sub(offset)) as usize;
+        if length == 0 {
+            return Ok(0);
+        }
+        let read = FOLDER.with_borrow(|readers| readers[index].clone());
+        let bytes: js_sys::Uint8Array = read
+            .call2(&JsValue::NULL, &(offset as f64).into(), &(length as f64).into())
+            .map_err(thrown)?
+            .unchecked_into();
+        if bytes.length() as usize != length {
+            return Err(io::Error::other("a file changed while it was being read"));
+        }
+        bytes.copy_to(&mut out[..length]);
+        Ok(length)
+    });
+    Arc::new(CachedSource::with_defaults(Arc::new(source)))
+}
+
+/// What a read function threw.
+fn thrown(e: JsValue) -> io::Error {
+    let message = e.dyn_ref::<js_sys::Error>().map(|e| String::from(e.message()));
+    io::Error::other(message.unwrap_or_else(|| "could not read the file".into()))
+}
+
+fn parse_params(json: &str) -> Result<Params, JsError> {
+    serde_json::from_str(json).map_err(|e| error(format!("invalid parameters: {e}")))
+}
+
 struct Level {
     set: Rc<SpectrumSet>,
     labels: Vec<String>,
@@ -183,6 +221,19 @@ pub struct Session {
 }
 
 impl Session {
+    fn new(params: Params, (data, raw): (Dataset, RawStore)) -> Self {
+        Session {
+            params,
+            levels: [
+                Level::new(data.ms1, data.ms1_summary),
+                Level::new(data.ms2, data.ms2_summary),
+            ],
+            warnings: data.warnings,
+            ms2_ids: raw.indices_with_peaks(2),
+            raw,
+        }
+    }
+
     fn at(&self, level: u8) -> &Level {
         &self.levels[usize::from(level != 1)]
     }
@@ -199,20 +250,40 @@ impl Session {
         blank_len: f64,
         params_json: &str,
     ) -> Result<Session, JsError> {
-        let params: Params =
-            serde_json::from_str(params_json).map_err(|e| error(format!("invalid parameters: {e}")))?;
+        let params = parse_params(params_json)?;
         let blank = blank.map(|read| BlockReader::new(read, blank_len));
-        let (data, raw) = preprocess::load_with_raw(BlockReader::new(read, read_len), blank, &params).map_err(error)?;
-        Ok(Session {
-            params,
-            levels: [
-                Level::new(data.ms1, data.ms1_summary),
-                Level::new(data.ms2, data.ms2_summary),
-            ],
-            warnings: data.warnings,
-            ms2_ids: raw.indices_with_peaks(2),
-            raw,
-        })
+        let loaded = preprocess::load_with_raw(BlockReader::new(read, read_len), blank, &params).map_err(error)?;
+        Ok(Session::new(params, loaded))
+    }
+
+    /// As `load`, for a run that is a folder named `name`. `paths[i]` is the
+    /// path below it, with `/`, of a file of `sizes[i]` bytes that
+    /// `readers[i]` reads.
+    #[wasm_bindgen(js_name = loadFolder)]
+    pub fn load_folder(
+        name: String,
+        paths: Vec<String>,
+        sizes: Vec<f64>,
+        readers: js_sys::Array,
+        blank: Option<js_sys::Function>,
+        blank_len: f64,
+        params_json: &str,
+    ) -> Result<Session, JsError> {
+        let params = parse_params(params_json)?;
+        let files = paths
+            .into_iter()
+            .zip(sizes)
+            .enumerate()
+            .map(|(i, (path, size))| {
+                let source = folder_file(i, &path, size as u64);
+                (path, source)
+            })
+            .collect();
+        FOLDER.set(readers.iter().map(JsCast::unchecked_into).collect());
+        let blank = blank.map(|read| BlockReader::new(read, blank_len));
+        let loaded = preprocess::load_with_raw(Folder { name, files }, blank, &params);
+        FOLDER.take();
+        Ok(Session::new(params, loaded.map_err(error)?))
     }
 
     #[wasm_bindgen(js_name = paramsJson)]

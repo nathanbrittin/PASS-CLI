@@ -9,6 +9,7 @@
 //!
 //! Every reader returns `Some(reason)` when its input ran out before the run did.
 
+mod folder;
 mod mzml;
 mod netcdf;
 mod text;
@@ -18,6 +19,26 @@ mod xml;
 use crate::{Error, RawSpectrum, Result};
 use flate2::{read::MultiGzDecoder, Decompress, FlushDecompress, Status};
 use std::io::{self, BufReader, Read, Seek};
+
+pub use folder::{ByteSource, CachedSource, CallbackSource, Folder, LocalFile};
+
+/// Where a run is read from: one file, or a vendor's folder.
+pub trait RunSource {
+    /// As [`read_run`]. A folder is read whole or not at all.
+    fn read_into(self, partial: bool, sink: &mut dyn FnMut(RawSpectrum) -> Result<()>) -> Result<RunInfo>;
+}
+
+impl<R: Read + Seek> RunSource for R {
+    fn read_into(self, partial: bool, sink: &mut dyn FnMut(RawSpectrum) -> Result<()>) -> Result<RunInfo> {
+        read_run(self, partial, sink)
+    }
+}
+
+impl RunSource for Folder {
+    fn read_into(self, _: bool, sink: &mut dyn FnMut(RawSpectrum) -> Result<()>) -> Result<RunInfo> {
+        folder::read(self, sink)
+    }
+}
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ReadStats {

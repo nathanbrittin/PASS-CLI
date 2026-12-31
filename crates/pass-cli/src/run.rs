@@ -5,14 +5,16 @@
 use crate::config::{check_output_path, extension_of, suffixed, Heatmap, ImageFormat, RunConfig};
 use crate::heatmap::{self, Figure, PLOT_PX};
 use pass_core::export::{self, MatrixFormat};
+use pass_core::input::{ByteSource, Folder, LocalFile, RunInfo, RunSource};
 use pass_core::preprocess::{self, Dataset};
 use pass_core::similarity::{weigh, Scorer, Weighted};
 use pass_core::tile::{self, Accumulator, Analysis, ReduceOptions, Tile};
-use pass_core::{color, graph, LevelParams, Metric, SpectrumSet};
+use pass_core::{color, graph, LevelParams, Metric, RawSpectrum, SpectrumSet};
 use rayon::prelude::*;
 use std::fs::File;
 use std::io::{self, BufReader, BufWriter, Write};
 use std::path::Path;
+use std::sync::Arc;
 use std::time::Instant;
 
 /// Scores per block of matrix rows held in memory.
@@ -45,11 +47,55 @@ pub fn run(config: &RunConfig) -> Result<(), String> {
     Ok(())
 }
 
+/// The run or blank at a path: a file, or a vendor's `.d` folder.
+enum Source {
+    File(BufReader<File>),
+    Folder(Folder),
+}
+
+impl RunSource for Source {
+    fn read_into(
+        self,
+        partial: bool,
+        sink: &mut dyn FnMut(RawSpectrum) -> pass_core::Result<()>,
+    ) -> pass_core::Result<RunInfo> {
+        match self {
+            Source::File(file) => file.read_into(partial, sink),
+            Source::Folder(folder) => folder.read_into(partial, sink),
+        }
+    }
+}
+
+fn folder(path: &Path) -> io::Result<Folder> {
+    let mut files = Vec::new();
+    let mut pending = vec![path.to_path_buf()];
+    while let Some(directory) = pending.pop() {
+        for entry in std::fs::read_dir(&directory)? {
+            let entry = entry?.path();
+            if entry.is_dir() {
+                pending.push(entry);
+            } else if let Ok(inside) = entry.strip_prefix(path) {
+                let parts: Vec<_> = inside.components().map(|c| c.as_os_str().to_string_lossy()).collect();
+                let source: Arc<dyn ByteSource> = Arc::new(LocalFile::open(&entry)?);
+                files.push((parts.join("/"), source));
+            }
+        }
+    }
+    let name = path.file_name().unwrap_or(path.as_os_str());
+    Ok(Folder {
+        name: name.to_string_lossy().into_owned(),
+        files,
+    })
+}
+
 fn load(config: &RunConfig) -> Result<Dataset, String> {
     let open = |path: &Path| {
-        File::open(path)
-            .map(BufReader::new)
-            .map_err(|e| format!("cannot open {}: {e}", path.display()))
+        let source = if path.is_dir() {
+            folder(path).map(Source::Folder)
+        } else {
+            File::open(path).map(|file| Source::File(BufReader::new(file)))
+        };
+        source.map_err(|e| format!("cannot open {}: {e}", path.display()))
     };
     let input = open(&config.input)?;
     let blank = config.blank.as_deref().map(open).transpose()?;
