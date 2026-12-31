@@ -1,0 +1,16 @@
+cff-version: 1.2.0
+title: "PASS: Pairwise Analyzer for Spectral Similarity"
+message: "If you use PASS, please cite it as below, with the version you used."
+type: software
+authors:
+  - family-names: Brittin
+    given-names: Nathaniel J.
+license: MIT
+repository-code: "https://github.com/nathanbrittin/pass-ms"
+url: "https://passms.org"
+version: 3.0.0
+keywords:
+  - mass spectrometry
+  - LC-MS
+  - spectral similarity
+  - molecular networking

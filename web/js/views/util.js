@@ -287,6 +287,11 @@ export function confirmAction(message, title = 'Large file') {
   });
 }
 
+/** How the canvases are moved about, for their help texts. */
+export const GESTURES = matchMedia('(pointer: coarse)').matches
+  ? 'Pinch: zoom. Drag: pan.'
+  : 'Wheel: zoom. Drag: pan. Shift-drag: zoom to a box.';
+
 /**
  * Drag, pinch, wheel and click handling shared by the canvases. Coordinates are
  * CSS pixels relative to the element.

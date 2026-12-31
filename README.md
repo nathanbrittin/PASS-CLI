@@ -142,11 +142,15 @@ web/               the website (plain JavaScript modules)
 collector/         optional usage-statistics collector (Cloudflare Worker)
 ```
 
-Before a pull request: `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace --release`.
+Before a pull request: `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace --release`. After `bash web/build.sh`, `node tools/browser-test.mjs` runs the website in an installed Chrome or Edge.
 
 ## Upgrading from 1.x
 
 Scores differ from 1.x, which had errors in modified cosine, peak matching and background removal. See [CHANGELOG.md](CHANGELOG.md). Do not mix results from the two versions.
+
+## Citation
+
+See [CITATION.cff](CITATION.cff), or "Cite this repository" on the GitHub page.
 
 ## Contact
 

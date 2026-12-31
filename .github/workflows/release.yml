@@ -87,15 +87,12 @@ jobs:
         with:
           fetch-depth: 0
 
+      # Checkout replaces an annotated tag by its commit; fetch the tag itself,
+      # or the notes would be the commit message.
       - name: Extract tag annotation (release notes)
-        id: tag_notes
         run: |
-          NOTES=$(git tag -l --format='%(contents)' "${{ github.ref_name }}")
-          {
-            echo "body<<EOF"
-            echo "$NOTES"
-            echo "EOF"
-          } >> "$GITHUB_OUTPUT"
+          git fetch --force origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
+          git tag -l --format='%(contents:subject)%0a%0a%(contents:body)' "$GITHUB_REF_NAME" > notes.md
 
       - uses: actions/download-artifact@v4
         with: { name: pass-cli-windows,    path: artifacts/windows }
@@ -129,5 +126,5 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: releases/*
-          body: ${{ steps.tag_notes.outputs.body }}
+          body_path: notes.md
           generate_release_notes: true

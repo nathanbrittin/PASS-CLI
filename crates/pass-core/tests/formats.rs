@@ -217,6 +217,20 @@ fn netcdf_scans_are_ms1_spectra() {
     assert_eq!((second.tic, second.bpi), (13.0, 7.0));
 }
 
+/// `small.raw` is the LTQ FT test file of ThermoRawFileParser (Apache-2.0).
+#[test]
+fn reads_thermo_raw_and_refuses_a_cut_one() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/data/small.raw");
+    let file = std::fs::read(path).unwrap();
+    let spectra = read(&file).unwrap();
+    assert_eq!(spectra.iter().filter(|s| s.ms_level == 1).count(), 14);
+    assert_eq!(spectra.iter().filter(|s| s.ms_level == 2).count(), 34);
+    assert!(spectra.iter().filter(|s| s.ms_level == 2).all(|s| s.precursor_mz > 0.0));
+    for cut in [100, file.len() / 2, file.len() - 2000] {
+        assert!(rejected(&file[..cut]).contains(".raw"), "cut at {cut}");
+    }
+}
+
 #[test]
 fn netcdf_damage_is_an_error() {
     let file = netcdf();

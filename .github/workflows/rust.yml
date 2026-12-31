@@ -60,3 +60,5 @@ jobs:
       - name: Collector tests
         working-directory: collector
         run: node --test
+      - name: Run the website in Chrome
+        run: node tools/browser-test.mjs

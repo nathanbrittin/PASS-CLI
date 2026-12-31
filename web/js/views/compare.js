@@ -8,7 +8,7 @@ import { ElutionView } from './elution.js';
 import { HeatmapView } from './heatmap.js';
 import { HistogramView } from './histogram.js';
 import { TopPairsView } from './toppairs.js';
-import { check, formatCount, h, metricLabel, section, setupTabs } from './util.js';
+import { check, formatCount, GESTURES, h, metricLabel, section, setupTabs } from './util.js';
 
 /** Longest side of the pooled overview image. */
 const OVERVIEW_SIDE = 2048;
@@ -193,7 +193,7 @@ export class CompareView {
     });
     const figure = h('div', { class: 'compare-figure' }, h('div', { class: 'compare-stack' }, base, overlay));
     const readout = h('p', { class: 'readout compare-readout' },
-      'Brighter is more alike. Click a cell to compare its two spectra. Wheel: zoom. Drag: pan. Shift-drag: zoom to a box.');
+      `Brighter is more alike. Select a cell to compare its two spectra. ${GESTURES}`);
     const live = h('p', { class: 'sr-only', 'aria-live': 'polite' });
     this.pooled = h('p', { class: 'help', hidden: true },
       'Each point shows the best score of several pairs. Zoom in to separate them.');

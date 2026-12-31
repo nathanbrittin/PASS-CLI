@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://passms.org/sitemap.xml
