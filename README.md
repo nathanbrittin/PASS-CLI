@@ -12,7 +12,7 @@
 
 ## Use it in the browser
 
-Open the site and drop an `.mzML` or `.mzML.gz` file, or choose "Try an example" to load a small synthetic run. In the example, cosine links two of its four compound families and modified cosine links all four, which shows what the choice of metric does. The tabs follow the order of an analysis.
+Open the site and drop a run (mzML, mzXML, mzData, netCDF, MGF, MS1 or MS2), or choose "Try an example" to load a small synthetic run. In the example, cosine links two of its four compound families and modified cosine links all four, which shows what the choice of metric does. The tabs follow the order of an analysis.
 
 | Tab | What it does |
 |---|---|
@@ -55,13 +55,13 @@ See [docs/CLI.md](docs/CLI.md).
 
 ### Input
 
-mzML or gzipped mzML, centroided or profile, including numpress-compressed arrays. Profile spectra are centroided, but centroiding during conversion with the vendor's algorithm is preferable:
+mzML, mzXML, mzData, ANDI-MS netCDF (`.cdf`), MGF, MS1 and MS2, each also gzipped. The format is recognised from the content. MGF, MS1 and MS2 hold one MS level and name no polarity unless MGF states it, so a run from them has less to show than mzML. Profile spectra are centroided, but centroiding during conversion with the vendor's algorithm is preferable:
 
 ```sh
 msconvert input.raw --mzML --filter "peakPicking vendor msLevel=1-"
 ```
 
-mzXML and vendor formats are not read; convert them with msconvert.
+Vendor formats (`.raw`, `.d`, `.wiff`, `.lcd`) are not read; convert them with msconvert. A truncated or inconsistent file is refused rather than read in part; MS1 and MS2 text files declare no length, so their truncation cannot be detected.
 
 ### Preprocessing
 

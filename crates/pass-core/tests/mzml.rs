@@ -2,7 +2,7 @@ use flate2::{write::GzEncoder, Compression};
 use mzdata::spectrum::{bindata::BinaryCompressionType, ArrayType, BinaryDataArrayType, DataArray};
 use pass_core::{
     features::find,
-    mzml::{read_mzml, ReadStats},
+    input::{read_peaks, ReadStats},
     preprocess::load_with_raw,
     Error, Params, RawSpectrum,
 };
@@ -25,7 +25,7 @@ fn data_file(name: &str) -> PathBuf {
 
 fn read(bytes: &[u8]) -> pass_core::Result<(ReadStats, Vec<RawSpectrum>)> {
     let mut spectra = Vec::new();
-    let stats = read_mzml(bytes, &mut |s| spectra.push(s))?;
+    let stats = read_peaks(bytes, &mut |s| spectra.push(s))?;
     Ok((stats, spectra))
 }
 
@@ -130,7 +130,7 @@ fn reads_every_spectrum_of_the_reference_files() {
         let file = fs::File::open(data_file(name)).unwrap();
         let mut seen = 0;
         let mut previous = None;
-        let stats = read_mzml(file, &mut |s| {
+        let stats = read_peaks(file, &mut |s| {
             seen += 1;
             assert!(previous < Some(s.index), "{name}: out of file order");
             previous = Some(s.index);
@@ -382,8 +382,7 @@ fn rejects_input_that_is_not_mzml() {
     ] {
         format_message(input);
     }
-    let mzxml = b"<?xml version=\"1.0\"?><mzXML><msRun></msRun></mzXML>";
-    assert!(format_message(mzxml).contains("msconvert"));
+    assert!(format_message(b"<?xml version=\"1.0\"?><html></html>").contains("not recognised"));
 }
 
 /// A spectrum with a scan start time in minutes and a polarity term.

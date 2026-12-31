@@ -804,10 +804,12 @@ dependencies = [
 name = "pass-core"
 version = "3.0.0"
 dependencies = [
+ "base64-simd",
  "colorous",
  "flate2",
  "kodama",
  "mzdata",
+ "quick-xml",
  "serde",
  "serde_json",
 ]

@@ -278,7 +278,7 @@ export class Engine {
   }
 
   /**
-   * Parse and preprocess an .mzML or .mzML.gz file. Replaces any loaded dataset
+   * Parse and preprocess a run in any format of RUN_FILE. Replaces any loaded dataset
    * once it succeeds; a failed or cancelled load keeps the previous one.
    * Any running load, analyze, export or library operation is cancelled first.
    * Rejects with a user-readable Error message for bad files or parameters.

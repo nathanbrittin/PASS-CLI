@@ -53,9 +53,9 @@
 </nav>
 
 <h2 id="input">Input</h2>
-<p>mzML or gzipped mzML, centroided or profile, including numpress-compressed arrays. Centroiding during conversion with the vendor's algorithm is preferable to centroiding in PASS:</p>
+<p>mzML, mzXML, mzData, ANDI-MS netCDF, MGF, MS1 or MS2, each also gzipped (see <a href="index.html#file-types">which files open</a>), centroided or profile. Centroiding during conversion with the vendor's algorithm is preferable to centroiding in PASS:</p>
 <pre><code>msconvert input.raw --mzML --filter "peakPicking vendor msLevel=1-"</code></pre>
-<p>mzXML and vendor formats are not read. Spectra without peaks and spectra of other MS levels are skipped.</p>
+<p>Vendor formats are not read. Spectra without peaks and spectra of other MS levels are skipped.</p>
 
 <h2 id="preprocessing">Preprocessing</h2>
 <p>MS1 and MS2 spectra are handled separately, each with its own settings. Each spectrum is cleaned in this order:</p>

@@ -12,7 +12,7 @@
 use crate::features::BlankRun;
 use crate::raw::RawStore;
 use crate::similarity::within;
-use crate::{mzml, Error, Params, PrecursorRemoval, RawSpectrum, Result, SpectrumMeta, SpectrumSet, Tolerance};
+use crate::{input, Error, Params, PrecursorRemoval, RawSpectrum, Result, SpectrumMeta, SpectrumSet, Tolerance};
 use serde::Serialize;
 use std::io::Read;
 
@@ -285,7 +285,7 @@ fn load_into<R: Read, B: Read>(
 ) -> Result<Dataset> {
     params.validate().map_err(Error::InvalidParams)?;
     let mut preparer = Preparer::new(params);
-    let info = mzml::read_run(reader, &mut |s| {
+    let info = input::read_run(reader, &mut |s| {
         if let Some(raw) = raw.as_deref_mut() {
             raw.push(&s)?;
         }
@@ -299,7 +299,7 @@ fn load_into<R: Read, B: Read>(
         Some(blank_reader) => {
             let mut blank_preparer = Preparer::for_blank(params);
             let mut kept = raw.as_deref().map(|raw| BlankRun::new(raw, params.ms1.tolerance));
-            mzml::read_run(blank_reader, &mut |s| {
+            input::read_run(blank_reader, &mut |s| {
                 if let Some(kept) = &mut kept {
                     kept.push(&s)?;
                 }

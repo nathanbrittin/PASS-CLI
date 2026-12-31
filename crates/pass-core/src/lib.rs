@@ -3,7 +3,7 @@
 //! No file-system or thread assumptions: the CLI and the WebAssembly build both
 //! drive these functions.
 //!
-//! Pipeline: [`mzml::read_mzml`] -> [`preprocess::Preparer`] -> [`similarity`]
+//! Pipeline: [`input::read_run`] -> [`preprocess::Preparer`] -> [`similarity`]
 //! -> [`tile`] (scores in blocks, never requiring the full matrix) -> [`graph`],
 //! [`color`], [`export`]. [`raw`] keeps the unprocessed spectra, [`features`]
 //! groups the MS2 spectra by ion, [`elution`] averages them per ion and
@@ -14,8 +14,8 @@ pub mod elution;
 pub mod export;
 pub mod features;
 pub mod graph;
+pub mod input;
 pub mod library;
-pub mod mzml;
 pub mod params;
 pub mod preprocess;
 pub mod raw;
@@ -31,7 +31,7 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 #[derive(Debug)]
 pub enum Error {
-    /// The input is not a readable mzML or library file, or uses an unsupported encoding.
+    /// The input is not a readable run or library file, or uses an unsupported encoding.
     Format(String),
     InvalidParams(String),
     /// The input is too large to hold in memory.

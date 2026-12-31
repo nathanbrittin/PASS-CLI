@@ -16,15 +16,14 @@ import { MirrorDialog } from './views/mirror.js';
 import { NetworkView } from './views/network.js';
 import { Plot } from './views/plot.js';
 import { SettingsForm } from './views/settings.js';
-import { $, fileStem, formatCount, h, metricLabel, saveBlob, setupTabs } from './views/util.js';
+import { $, fileStem, formatCount, h, metricLabel, RUN_FILE, saveBlob, setupTabs } from './views/util.js';
 
 const VERSION = '3.0.0';
 const STAGES = {
   read: 'Reading file', score: 'Scoring spectrum pairs', cluster: 'Clustering', search: 'Searching library', export: 'Writing export',
 };
-const RUN_FILE = /\.mzml(\.gz)?$/i;
-/** Formats people commonly try that msconvert turns into mzML. */
-const CONVERTIBLE = /\.(mzxml|mzdata|raw|d|wiff2?|lcd|qgd|baf|tdf|yep|cdf)$/i;
+/** Vendor formats people commonly try, which msconvert turns into mzML. */
+const CONVERTIBLE = /\.(raw|d|wiff2?|lcd|qgd|baf|tdf|yep)$/i;
 /** MS2 tolerances offered as one-click presets. */
 const MS2_PRESETS = {
   high: { 'ms2.tolerance.da': 0.01, 'ms2.tolerance.ppm': 10 },
@@ -233,18 +232,18 @@ function layoutData() {
 function unsupported(name) {
   const convert = `msconvert "${name}" --mzML --filter "peakPicking vendor msLevel=1-"`;
   if (LIBRARY_FILE.test(name)) {
-    return `"${name}" is a spectral library. Open an mzML run first, then load the library in the Annotate tab.`;
+    return `"${name}" is a spectral library. Open a run first, then load the library in the Annotate tab.`;
   }
   if (CONVERTIBLE.test(name)) {
     return `PASS does not read "${name}". Convert it to mzML with ProteoWizard msconvert:\n${convert}`;
   }
   if (/\.(zip|7z|rar|tar|tgz)(\.gz)?$/i.test(name)) {
-    return `"${name}" is an archive. Unpack it and choose the .mzML or .mzML.gz file inside.`;
+    return `"${name}" is an archive. Unpack it and choose the file inside.`;
   }
-  return `"${name}" is not an .mzML or .mzML.gz file. Vendor and mzXML files can be converted with ProteoWizard msconvert:\n${convert}`;
+  return `"${name}" is not a format PASS reads: mzML, mzXML, mzData, netCDF (.cdf), MGF, MS1 or MS2, also gzipped. Vendor files can be converted with ProteoWizard msconvert:\n${convert}`;
 }
 
-/** Take the first mzML file of those offered, and explain about the rest. */
+/** Take the first run of the files offered, and explain about the rest. */
 function setFiles(files) {
   clearError();
   const file = files.find((candidate) => RUN_FILE.test(candidate.name)) ?? null;
@@ -271,7 +270,7 @@ function setBlank(file) {
   updateStale();
 }
 
-/** Take a blank picked by the user (or restored by the browser), if it is an mzML file. */
+/** Take a blank picked by the user (or restored by the browser), if it can be a run. */
 function chooseBlank(file) {
   if (file && !RUN_FILE.test(file.name)) {
     showError(new Error(`The blank cannot be used. ${unsupported(file.name)}`));
@@ -319,9 +318,9 @@ function updateResolutionWarning() {
 
 /** The category of a failed load for usage statistics; the message itself is never sent. */
 function loadOutcome({ message }) {
-  if (/truncated|closing <\/mzml>/i.test(message)) return 'truncated';
+  if (/truncated|is incomplete:|closing <\/mzml>/i.test(message)) return 'truncated';
   if (/(out of|not enough) memory/i.test(message)) return 'out_of_memory';
-  if (/invalid input file|damaged|not an mzml|mzxml|file is empty/i.test(message)) return 'bad_file';
+  if (/invalid input file|damaged|file is empty/i.test(message)) return 'bad_file';
   return 'other';
 }
 
@@ -680,7 +679,7 @@ function setupFiles() {
     if (state.busy) return;
     const { files } = event.dataTransfer;
     if (!files.length) {
-      showError(new Error('Nothing that can be opened was dropped. Drop an .mzML or .mzML.gz file.'));
+      showError(new Error('Nothing that can be opened was dropped. Drop a run, such as an .mzML file.'));
       return;
     }
     if (blankField.contains(event.target)) {

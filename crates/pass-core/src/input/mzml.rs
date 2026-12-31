@@ -1,13 +1,13 @@
-//! Streaming mzML reading (plain or gzip-compressed).
+//! Streaming mzML reading.
 //!
 //! `mzdata` parses the XML, but it reports a truncated file as a shorter one and
 //! panics on an undecodable zlib stream. This module therefore
 //! - leaves binary arrays undecoded in `mzdata` and decodes them here, and
-//! - accepts a file only if it has an mzML root element, ends with the closing
-//!   root tag and yields exactly the number of spectra its `spectrumList` declares.
+//! - accepts a file only if it ends with the closing root tag and yields exactly
+//!   the number of spectra its `spectrumList` declares.
 
+use super::{format_error, inflate, numbers, Output, BUFFER_BYTES};
 use crate::{Error, RawSpectrum, Result};
-use flate2::{read::MultiGzDecoder, Decompress, FlushDecompress, Status};
 use mzdata::{
     io::{
         mzml::{MzMLParserState, MzMLReader},
@@ -22,223 +22,9 @@ use mzdata::{
 };
 use std::{
     borrow::Cow,
-    io::{self, Read},
+    io::Read,
     panic::{catch_unwind, AssertUnwindSafe},
 };
-
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct ReadStats {
-    /// Spectra with peaks.
-    pub spectra: u32,
-    /// MS1 and MS2 spectra without peaks.
-    pub empty: u32,
-    /// Spectra that are neither MS1 nor MS2 (never handed to a sink).
-    pub other_level: u32,
-}
-
-const GZIP_MAGIC: [u8; 2] = [0x1f, 0x8b];
-/// Bytes inspected to find the root element.
-const HEAD_BYTES: usize = 16 * 1024;
-const BUFFER_BYTES: usize = 64 * 1024;
-/// Trailing non-whitespace bytes kept; must hold `</indexedmzML>`.
-const TAIL_BYTES: usize = 32;
-
-/// What the file says about the run as a whole.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct RunInfo {
-    pub stats: ReadStats,
-    /// Instrument model named in the file; never empty.
-    pub instrument: Option<String>,
-    /// The input was gzip-compressed.
-    pub gzip: bool,
-}
-
-/// Calls `sink` once per non-empty MS1 or MS2 spectrum, in file order.
-///
-/// Returns `Error::Format` for anything that would otherwise yield silently
-/// wrong or partial data: not mzML, truncated file, undecodable binary array,
-/// unequal m/z and intensity lengths, non-finite m/z.
-///
-/// Truncation is only detectable at the end of the input, so the sink may have
-/// received spectra before an error is returned; discard them in that case.
-pub fn read_mzml<R: Read>(reader: R, sink: &mut dyn FnMut(RawSpectrum)) -> Result<ReadStats> {
-    let info = read_run(reader, &mut |spectrum| {
-        if !spectrum.mz.is_empty() {
-            sink(spectrum);
-        }
-        Ok(())
-    })?;
-    Ok(info.stats)
-}
-
-/// As [`read_mzml`], but `sink` also receives MS1 and MS2 spectra without
-/// peaks, and may stop the reading with an error.
-pub fn read_run<R: Read>(mut reader: R, sink: &mut dyn FnMut(RawSpectrum) -> Result<()>) -> Result<RunInfo> {
-    let magic = read_prefix(&mut reader, GZIP_MAGIC.len())?;
-    let gzip = magic == GZIP_MAGIC;
-    let source = io::Cursor::new(magic).chain(reader);
-    let parsed = if gzip {
-        read_document(Tracked::new(MultiGzDecoder::new(source), true), sink)
-    } else {
-        read_document(Tracked::new(source, false), sink)
-    }?;
-    Ok(RunInfo {
-        stats: parsed.stats,
-        instrument: parsed.instrument,
-        gzip,
-    })
-}
-
-fn read_prefix(reader: &mut impl Read, len: usize) -> io::Result<Vec<u8>> {
-    let mut prefix = Vec::with_capacity(len);
-    reader.take(len as u64).read_to_end(&mut prefix)?;
-    Ok(prefix)
-}
-
-fn read_document<R: Read>(mut source: Tracked<R>, sink: &mut dyn FnMut(RawSpectrum) -> Result<()>) -> Result<Parsed> {
-    let head = read_prefix(&mut source, HEAD_BYTES);
-    source.check()?;
-    let head = head?;
-    check_root(&head)?;
-
-    // The parser turns read failures into XML errors (or end of input), so the
-    // recorded I/O error takes precedence over whatever it reports.
-    let parsed = parse_spectra(io::Cursor::new(head).chain(&mut source), sink);
-    source.check()?;
-    let parsed = parsed?;
-
-    let rest = io::copy(&mut source, &mut io::sink());
-    source.check()?;
-    rest?;
-
-    if !source.ends_with_root_tag() {
-        return Err(format_error(
-            "the file does not end with the closing </mzML> tag; it is truncated or damaged",
-        ));
-    }
-    // A document without a spectrum list is valid and declares nothing.
-    if parsed.declared.unwrap_or(0) != u64::from(parsed.found) {
-        let declared = match parsed.declared {
-            Some(n) => format!("declares {n} spectra"),
-            None => "has no spectrum count".to_owned(),
-        };
-        let detail = parsed
-            .stopped
-            .map(|d| format!(" ({})", d.chars().take(200).collect::<String>()))
-            .unwrap_or_default();
-        return Err(Error::Format(format!(
-            "the file is truncated or damaged: the spectrum list {declared} but {} could be read{detail}",
-            parsed.found
-        )));
-    }
-    Ok(parsed)
-}
-
-fn format_error(message: &str) -> Error {
-    Error::Format(message.to_owned())
-}
-
-/// Accepts only a document whose root element is `mzML` or `indexedmzML`.
-fn check_root(head: &[u8]) -> Result<()> {
-    if head.is_empty() {
-        return Err(format_error("the file is empty"));
-    }
-    let mut rest = head.strip_prefix(b"\xef\xbb\xbf").unwrap_or(head);
-    loop {
-        rest = rest.trim_ascii_start();
-        let end: &[u8] = if rest.starts_with(b"<?") {
-            b"?>"
-        } else if rest.starts_with(b"<!--") {
-            b"-->"
-        } else if rest.starts_with(b"<!") {
-            b">"
-        } else {
-            break;
-        };
-        match rest.windows(end.len()).position(|w| w == end) {
-            Some(at) => rest = &rest[at + end.len()..],
-            None => break,
-        }
-    }
-    let is_element = |name: &[u8]| {
-        rest.strip_prefix(name)
-            .and_then(|after| after.first())
-            .is_some_and(|&b| b == b'>' || b.is_ascii_whitespace())
-    };
-    if is_element(b"<mzML") || is_element(b"<indexedmzML") {
-        Ok(())
-    } else if is_element(b"<mzXML") || is_element(b"<msRun") {
-        Err(format_error(
-            "this is an mzXML file, which is not supported; convert it to mzML with msconvert",
-        ))
-    } else {
-        Err(format_error("this is not an mzML file"))
-    }
-}
-
-/// Records what the parser cannot report: read errors and how the input ends.
-struct Tracked<R> {
-    inner: R,
-    gzip: bool,
-    error: Option<io::Error>,
-    /// Last non-whitespace bytes seen, right-aligned.
-    tail: [u8; TAIL_BYTES],
-}
-
-impl<R: Read> Tracked<R> {
-    fn new(inner: R, gzip: bool) -> Self {
-        Tracked {
-            inner,
-            gzip,
-            error: None,
-            tail: [0; TAIL_BYTES],
-        }
-    }
-
-    fn check(&mut self) -> Result<()> {
-        let Some(error) = self.error.take() else {
-            return Ok(());
-        };
-        let corrupt = matches!(
-            error.kind(),
-            io::ErrorKind::InvalidData | io::ErrorKind::InvalidInput | io::ErrorKind::UnexpectedEof
-        );
-        Err(if self.gzip && corrupt {
-            Error::Format(format!("the gzip data is truncated or corrupt ({error})"))
-        } else {
-            Error::Io(error)
-        })
-    }
-
-    fn ends_with_root_tag(&self) -> bool {
-        self.tail.ends_with(b"</mzML>") || self.tail.ends_with(b"</indexedmzML>")
-    }
-}
-
-impl<R: Read> Read for Tracked<R> {
-    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        match self.inner.read(buf) {
-            Ok(n) => {
-                let mut fresh = [0; TAIL_BYTES];
-                let mut start = TAIL_BYTES;
-                let last = buf[..n].iter().rev().filter(|b| !b.is_ascii_whitespace());
-                for &b in last.take(TAIL_BYTES) {
-                    start -= 1;
-                    fresh[start] = b;
-                }
-                self.tail.copy_within(TAIL_BYTES - start.., 0);
-                self.tail[start..].copy_from_slice(&fresh[start..]);
-                Ok(n)
-            }
-            Err(e) if e.kind() == io::ErrorKind::Interrupted => Err(e),
-            Err(e) => {
-                let kind = e.kind();
-                self.error = Some(e);
-                Err(kind.into())
-            }
-        }
-    }
-}
 
 /// `mzdata` panics on some malformed attribute values. This turns that into an
 /// error where unwinding is available (not on WebAssembly, where it traps).
@@ -253,15 +39,41 @@ fn guard<T>(parse: impl FnOnce() -> T) -> Result<T> {
     })
 }
 
-struct Parsed {
-    stats: ReadStats,
+/// What the spectrum list declared and yielded.
+pub(super) struct SpectrumList {
     /// `spectrumList` count attribute.
     declared: Option<u64>,
     /// Spectra read, including skipped ones.
     found: u32,
     /// The parser error that ended the loop, if any.
     stopped: Option<String>,
-    instrument: Option<String>,
+}
+
+impl SpectrumList {
+    /// `closed`: the input ends with the closing root tag.
+    pub(super) fn verify(self, closed: bool) -> Result<()> {
+        if !closed {
+            return Err(format_error(
+                "the file does not end with the closing </mzML> tag; it is truncated or damaged",
+            ));
+        }
+        // A document without a spectrum list is valid and declares nothing.
+        if self.declared.unwrap_or(0) != u64::from(self.found) {
+            let declared = match self.declared {
+                Some(n) => format!("declares {n} spectra"),
+                None => "has no spectrum count".to_owned(),
+            };
+            let detail = self
+                .stopped
+                .map(|d| format!(" ({})", d.chars().take(200).collect::<String>()))
+                .unwrap_or_default();
+            return Err(Error::Format(format!(
+                "the file is truncated or damaged: the spectrum list {declared} but {} could be read{detail}",
+                self.found
+            )));
+        }
+        Ok(())
+    }
 }
 
 /// Model name of the default instrument configuration, else of the first one
@@ -350,17 +162,16 @@ fn isolation_bounds(window: &IsolationWindow) -> Option<[f32; 2]> {
     }
 }
 
-fn parse_spectra<R: Read>(input: R, sink: &mut dyn FnMut(RawSpectrum) -> Result<()>) -> Result<Parsed> {
+pub(super) fn read<R: Read>(input: R, output: &mut Output) -> Result<SpectrumList> {
     let mut reader: MzMLReader<R> =
         guard(|| MzMLReader::with_buffer_capacity_and_detail_level(input, BUFFER_BYTES, DetailLevel::Lazy))?;
     if reader.state == MzMLParserState::ParserError {
         return Err(format_error("the mzML header is damaged or incomplete"));
     }
     let declared = reader.spectrum_count_hint();
-    let instrument = instrument_model(&reader);
+    output.instrument = instrument_model(&reader);
     let traps = ion_trap_configurations(&reader);
 
-    let mut stats = ReadStats::default();
     let mut found = 0u32;
     let stopped = loop {
         let mut spectrum: MultiLayerSpectrum = MultiLayerSpectrum::default();
@@ -375,23 +186,15 @@ fn parse_spectra<R: Read>(input: R, sink: &mut dyn FnMut(RawSpectrum) -> Result<
 
         let ms_level = spectrum.description.ms_level;
         if !matches!(ms_level, 1 | 2) {
-            stats.other_level += 1;
+            output.skip();
             continue;
         }
-        let raw = convert(index, spectrum, &traps).map_err(Error::Format)?;
-        if raw.mz.is_empty() {
-            stats.empty += 1;
-        } else {
-            stats.spectra += 1;
-        }
-        sink(raw)?;
+        output.emit(convert(index, spectrum, &traps).map_err(Error::Format)?)?;
     };
-    Ok(Parsed {
-        stats,
+    Ok(SpectrumList {
         declared,
         found,
         stopped,
-        instrument,
     })
 }
 
@@ -401,26 +204,8 @@ fn convert(index: u32, spectrum: MultiLayerSpectrum, traps: &[u32]) -> std::resu
     let fail = |reason: String| format!("spectrum {index} ({}): {reason}", description.id);
 
     let mut arrays = spectrum.arrays.unwrap_or_default();
-    let mut mz: Vec<f64> = decode(arrays.get_mut(&ArrayType::MZArray), |v| v).map_err(fail)?;
-    let mut intensity: Vec<f32> = decode(arrays.get_mut(&ArrayType::IntensityArray), |v| v as f32).map_err(fail)?;
-    if mz.len() != intensity.len() {
-        return Err(fail(format!(
-            "{} m/z values but {} intensities",
-            mz.len(),
-            intensity.len()
-        )));
-    }
-    if !mz.iter().all(|v| v.is_finite()) {
-        return Err(fail("an m/z value is not a finite number".to_owned()));
-    }
-    if !intensity.iter().all(|v| v.is_finite()) {
-        return Err(fail("an intensity is not a finite number".to_owned()));
-    }
-    if !mz.is_sorted() {
-        let mut peaks: Vec<(f64, f32)> = mz.iter().copied().zip(intensity).collect();
-        peaks.sort_by(|a, b| a.0.total_cmp(&b.0));
-        (mz, intensity) = peaks.into_iter().unzip();
-    }
+    let mz: Vec<f64> = decode(arrays.get_mut(&ArrayType::MZArray), |v| v).map_err(fail)?;
+    let intensity: Vec<f32> = decode(arrays.get_mut(&ArrayType::IntensityArray), |v| v as f32).map_err(fail)?;
 
     let declared = |name: &str| {
         description
@@ -431,9 +216,8 @@ fn convert(index: u32, spectrum: MultiLayerSpectrum, traps: &[u32]) -> std::resu
             .map(|v| v as f32)
             .filter(|v| v.is_finite())
     };
-    let tic =
-        declared("total ion current").unwrap_or_else(|| intensity.iter().map(|&v| f64::from(v)).sum::<f64>() as f32);
-    let bpi = declared("base peak intensity").unwrap_or_else(|| intensity.iter().copied().fold(0.0, f32::max));
+    let tic = declared("total ion current").unwrap_or(f32::NAN);
+    let bpi = declared("base peak intensity").unwrap_or(f32::NAN);
 
     let precursor = description.precursor.first();
     let ion = precursor.and_then(|p| p.ions.first());
@@ -514,35 +298,6 @@ fn decode<T>(array: Option<&mut DataArray>, cast: impl Fn(f64) -> T) -> std::res
         BinaryDataArrayType::Int64 => numbers(&bytes, |b| cast(i64::from_le_bytes(b) as f64)),
         BinaryDataArrayType::Int32 => numbers(&bytes, |b| cast(f64::from(i32::from_le_bytes(b)))),
         _ => Err("a binary array has a missing or unsupported number type".to_owned()),
-    }
-}
-
-fn numbers<const N: usize, T>(bytes: &[u8], value: impl Fn([u8; N]) -> T) -> std::result::Result<Vec<T>, String> {
-    let (chunks, rest) = bytes.as_chunks::<N>();
-    if !rest.is_empty() {
-        return Err("a binary array ends in the middle of a number".to_owned());
-    }
-    Ok(chunks.iter().map(|&chunk| value(chunk)).collect())
-}
-
-/// Inflates a complete zlib stream; a truncated one is an error.
-fn inflate(data: &[u8]) -> std::result::Result<Vec<u8>, String> {
-    let corrupt = || "a binary array has truncated or corrupt zlib data".to_owned();
-    let mut decoder = Decompress::new(true);
-    let mut out = Vec::with_capacity(data.len() * 2 + 64);
-    loop {
-        let before = (decoder.total_in(), decoder.total_out());
-        let status = decoder
-            .decompress_vec(&data[before.0 as usize..], &mut out, FlushDecompress::None)
-            .map_err(|_| corrupt())?;
-        if status == Status::StreamEnd {
-            return Ok(out);
-        }
-        if out.len() == out.capacity() {
-            out.reserve(out.len());
-        } else if (decoder.total_in(), decoder.total_out()) == before {
-            return Err(corrupt());
-        }
     }
 }
 
