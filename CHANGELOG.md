@@ -8,6 +8,7 @@
 - Runs can be mzXML, mzData, ANDI-MS netCDF (`.cdf`), MGF, MS1 or MS2 files as well as mzML, on the website and the command line.
 - Thermo `.raw` files open directly, without conversion.
 - Bruker (timsTOF and BAF) and Agilent MassHunter `.d` folders open directly: choose or drop the folder on the website, give its path on the command line. Targeted timsTOF runs and Agilent ion-mobility runs are refused.
+- Shimadzu `.lcd` files, Waters `.raw` folders and SCIEX `.wiff` with `.wiff.scan` open directly (choose or drop both SCIEX files together). Shimadzu is checked on Q-TOF data only. SCIEX `.wiff2`, Waters SONAR and chromatogram-only (MRM) runs are refused.
 - A citation file, a link preview and a "page not found" page.
 - On phones, all tabs of the Data tab are visible and the plot help describes touch.
 - Enveda-180 as a preloaded library: 245,883 spectra of about 171,000 synthetic screening compounds.

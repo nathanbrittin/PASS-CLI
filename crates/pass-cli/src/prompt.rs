@@ -115,16 +115,17 @@ impl<R: BufRead> Prompter<R> {
             let lower = path.to_ascii_lowercase();
             let name = lower.strip_suffix(".gz").unwrap_or(&lower);
             if Path::new(path).is_dir() {
-                // A Bruker or Agilent .d folder; reading it says if it is one.
+                // A vendor's folder; reading it says if it is one PASS reads.
                 Ok(Some(PathBuf::from(path)))
             } else if !Path::new(path).is_file() {
                 Err(format!("File does not exist: {path}"))
-            } else if !EXTENSIONS
-                .iter()
-                .any(|e| name.strip_suffix(e).is_some_and(|stem| stem.ends_with('.')))
+            } else if !lower.ends_with(".wiff")
+                && !EXTENSIONS
+                    .iter()
+                    .any(|e| name.strip_suffix(e).is_some_and(|stem| stem.ends_with('.')))
             {
                 Err(format!(
-                    "Unsupported file type. Supported: {}, also gzipped",
+                    "Unsupported file type. Supported: {}, also gzipped; SCIEX .wiff with .wiff.scan",
                     EXTENSIONS.join(", ")
                 ))
             } else {
@@ -359,7 +360,7 @@ impl<R: BufRead> Prompter<R> {
 
     fn config(&mut self) -> Result<RunConfig, String> {
         section(
-            "Input run (mzML, mzXML, mzData, netCDF, MGF, MS1, MS2, Thermo .raw, or a Bruker or Agilent .d folder)",
+            "Input run (mzML, mzXML, mzData, netCDF, MGF, MS1, MS2, Thermo .raw, Shimadzu .lcd, SCIEX .wiff, or a Bruker, Agilent or Waters folder)",
         );
         let input = self.run_path("Path", false)?.unwrap_or_default();
 

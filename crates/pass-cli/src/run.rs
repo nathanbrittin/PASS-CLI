@@ -47,7 +47,7 @@ pub fn run(config: &RunConfig) -> Result<(), String> {
     Ok(())
 }
 
-/// The run or blank at a path: a file, or a vendor's `.d` folder.
+/// The run or blank at a path: a file, a vendor's folder, or a SCIEX pair.
 enum Source {
     File(BufReader<File>),
     Folder(Folder),
@@ -88,10 +88,42 @@ fn folder(path: &Path) -> io::Result<Folder> {
     })
 }
 
+/// A `.wiff` or `.wiff.scan` path with its partner beside it, if there is one;
+/// reading says which is missing. `None` for any other path.
+fn sciex(path: &Path) -> Option<io::Result<Folder>> {
+    let name = path.file_name()?.to_string_lossy().into_owned();
+    let lower = name.to_ascii_lowercase();
+    let wiff = if lower.ends_with(".wiff") {
+        path.to_path_buf()
+    } else if lower.ends_with(".wiff.scan") {
+        path.with_extension("")
+    } else {
+        return None;
+    };
+    let mut scan = wiff.clone().into_os_string();
+    scan.push(".scan");
+    let present = [wiff, scan.into()].into_iter().filter(|p| p == path || p.is_file());
+    let files = present
+        .map(|p| {
+            let part = p.file_name().unwrap_or(p.as_os_str()).to_string_lossy().into_owned();
+            let source: Arc<dyn ByteSource> = Arc::new(LocalFile::open(&p)?);
+            Ok((part, source))
+        })
+        .collect::<io::Result<Vec<_>>>();
+    Some(files.map(|files| Folder { name, files }))
+}
+
 fn load(config: &RunConfig) -> Result<Dataset, String> {
     let open = |path: &Path| {
         let source = if path.is_dir() {
             folder(path).map(Source::Folder)
+        } else if let Some(pair) = sciex(path) {
+            pair.map(Source::Folder)
+        } else if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("wiff2")) {
+            return Err(format!(
+                "cannot open {}: SCIEX .wiff2 files are encrypted; give the .wiff of the run, or convert it with msconvert",
+                path.display()
+            ));
         } else {
             File::open(path).map(|file| Source::File(BufReader::new(file)))
         };

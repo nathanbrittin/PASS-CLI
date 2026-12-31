@@ -1,6 +1,7 @@
 //! Reading runs. The format is recognised from the content, not the file name,
 //! and may be gzip-compressed: mzML, mzXML, mzData, ANDI-MS netCDF, MGF, MS1
-//! and MS2.
+//! and MS2. Vendor files (Thermo, Shimadzu) cannot be gzipped; vendor folders
+//! and file pairs are a [`Folder`].
 //!
 //! A damaged or truncated file is an error, never a shorter run, as far as the
 //! format lets that be told: MS1 and MS2 text files declare no length. A caller
@@ -14,6 +15,7 @@ mod mzml;
 mod netcdf;
 mod text;
 mod thermo;
+mod vendor;
 mod xml;
 
 use crate::{Error, RawSpectrum, Result};
@@ -22,9 +24,9 @@ use std::io::{self, BufReader, Read, Seek};
 
 pub use folder::{ByteSource, CachedSource, CallbackSource, Folder, LocalFile};
 
-/// Where a run is read from: one file, or a vendor's folder.
+/// Where a run is read from: one file, or a vendor's folder or set of files.
 pub trait RunSource {
-    /// As [`read_run`]. A folder is read whole or not at all.
+    /// As [`read_run`]. A Bruker or Agilent folder is read whole or not at all.
     fn read_into(self, partial: bool, sink: &mut dyn FnMut(RawSpectrum) -> Result<()>) -> Result<RunInfo>;
 }
 
@@ -35,8 +37,8 @@ impl<R: Read + Seek> RunSource for R {
 }
 
 impl RunSource for Folder {
-    fn read_into(self, _: bool, sink: &mut dyn FnMut(RawSpectrum) -> Result<()>) -> Result<RunInfo> {
-        folder::read(self, sink)
+    fn read_into(self, partial: bool, sink: &mut dyn FnMut(RawSpectrum) -> Result<()>) -> Result<RunInfo> {
+        folder::read(self, partial, sink)
     }
 }
 
@@ -71,11 +73,12 @@ const BUFFER_BYTES: usize = 64 * 1024;
 /// Trailing non-whitespace bytes kept; must hold `</indexedmzML>`.
 const TAIL_BYTES: usize = 32;
 
-const READABLE: &str = "PASS reads mzML, mzXML, mzData, netCDF (.cdf), MGF, MS1, MS2 and Thermo .raw";
+const READABLE: &str = "PASS reads mzML, mzXML, mzData, netCDF (.cdf), MGF, MS1, MS2, Thermo .raw and Shimadzu .lcd";
 
-/// Usual file name extensions of those formats, lower case; each may be
-/// followed by `.gz`, except `raw`. Reading goes by content, not by name.
-pub const EXTENSIONS: [&str; 9] = [
+/// Usual file name extensions of the single-file formats, lower case; each may
+/// be followed by `.gz`, except `raw` and `lcd`. Reading goes by content, not
+/// by name.
+pub const EXTENSIONS: [&str; 10] = [
     "mzml",
     "mzxml",
     "mzdata",
@@ -85,6 +88,7 @@ pub const EXTENSIONS: [&str; 9] = [
     "ms1",
     "ms2",
     "raw",
+    "lcd",
 ];
 
 /// Calls `sink` once per non-empty MS1 or MS2 spectrum, in file order.
@@ -126,6 +130,8 @@ pub fn read_run<R: Read + Seek>(
     };
     let cut = if magic == thermo::MAGIC {
         thermo::read(reader, &mut output)?
+    } else if magic.starts_with(vendor::OLE_MAGIC) {
+        vendor::read_file(reader, &mut output)?
     } else {
         let source = io::Cursor::new(magic).chain(reader);
         if gzip {
@@ -134,22 +140,7 @@ pub fn read_run<R: Read + Seek>(
             read_document(Tracked::new(source, false), &mut output)
         }?
     };
-    if let Some(reason) = &cut {
-        let spectra = output.stats.spectra;
-        if spectra == 0 {
-            return Err(format_error(reason));
-        }
-        if !partial {
-            return Err(Error::Format(format!("{reason}. {spectra} spectra can still be read")));
-        }
-    }
-    Ok(RunInfo {
-        stats: output.stats,
-        instrument: output.instrument,
-        gzip,
-        cut,
-        notes: output.notes,
-    })
+    output.finish(cut, partial, gzip)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -221,6 +212,9 @@ fn recognise(head: &[u8]) -> Result<Format> {
     // Only a gzipped one reaches here: its reader must jump about in the file.
     if head.starts_with(thermo::MAGIC) {
         return Err(format_error("unpack the .raw file first; it cannot be read gzipped"));
+    }
+    if head.starts_with(vendor::OLE_MAGIC) {
+        return Err(format_error("unpack the .lcd file first; it cannot be read gzipped"));
     }
     if head.starts_with(b"\x89HDF") {
         return Err(Error::Format(format!(
@@ -321,6 +315,27 @@ impl Output<'_> {
             self.stats.spectra += 1;
         }
         (self.sink)(raw)
+    }
+
+    /// The result of a reading that stopped for `cut`, which only a caller who
+    /// asked for a partial run accepts.
+    fn finish(self, cut: Option<String>, partial: bool, gzip: bool) -> Result<RunInfo> {
+        if let Some(reason) = &cut {
+            let spectra = self.stats.spectra;
+            if spectra == 0 {
+                return Err(format_error(reason));
+            }
+            if !partial {
+                return Err(Error::Format(format!("{reason}. {spectra} spectra can still be read")));
+            }
+        }
+        Ok(RunInfo {
+            stats: self.stats,
+            instrument: self.instrument,
+            gzip,
+            cut,
+            notes: self.notes,
+        })
     }
 
     /// A spectrum that is neither MS1 nor MS2.

@@ -1,0 +1,253 @@
+{"schema": "known-formats/1", "formats": [
+ {"id": "agilent-chemstation",
+  "marks": [],
+  "models": [
+   "Agilent 5973N SingleQuadrupole"
+  ]},
+ {"id": "agilent-d",
+  "marks": [
+   {"mark": "type in MSScan.xsd", "value": "xs:byte", "state": "known"},
+   {"mark": "type in MSScan.xsd", "value": "xs:double", "state": "known"},
+   {"mark": "type in MSScan.xsd", "value": "xs:float", "state": "known"},
+   {"mark": "type in MSScan.xsd", "value": "xs:int", "state": "known"},
+   {"mark": "type in MSScan.xsd", "value": "xs:long", "state": "known"},
+   {"mark": "type in MSScan.xsd", "value": "xs:short", "state": "known"}
+  ],
+  "models": [
+   "Agilent G6230B TOF",
+   "Agilent G6410A TandemQuadrupole",
+   "Agilent G6520A QTOF",
+   "Agilent G6520B QTOF",
+   "Agilent G6530A QTOF",
+   "Agilent G6538A QTOF",
+   "Agilent G6540B QTOF",
+   "Agilent G6545A QTOF",
+   "Agilent G6545B QTOF",
+   "Agilent G6546A QTOF",
+   "Agilent G6550A QTOF",
+   "Agilent G6575A QTOF",
+   "Agilent G7000 TandemQuadrupole",
+   "Agilent G7000E TandemQuadrupole"
+  ]},
+ {"id": "agilent-im",
+  "marks": [
+   {"mark": "type in MSScan.xsd", "value": "xs:double", "state": "known"},
+   {"mark": "type in MSScan.xsd", "value": "xs:int", "state": "known"},
+   {"mark": "type in MSScan.xsd", "value": "xs:long", "state": "known"},
+   {"mark": "type in MSScan.xsd", "value": "xs:short", "state": "known"}
+  ],
+  "models": [
+   "Agilent G6560A QTOF",
+   "Agilent G6560sim IM-QTOF"
+  ]},
+ {"id": "agilent-lcmsd",
+  "marks": [],
+  "models": [
+   "Agilent Instrumen"
+  ]},
+ {"id": "bruker-baf",
+  "marks": [
+   {"mark": "start of the file", "value": "'$'", "state": "known"}
+  ],
+  "models": [
+   "apex-Qe",
+   "compact",
+   "impact HD",
+   "impact II",
+   "maXis",
+   "maXis impact",
+   "maXis plus",
+   "micrOTOF-Q",
+   "solariX XR"
+  ]},
+ {"id": "bruker-flex",
+  "marks": [],
+  "models": [
+   "microflex",
+   "rapifleX",
+   "ultraflex TOF/TOF"
+  ]},
+ {"id": "bruker-tdf",
+  "marks": [
+   {"mark": "compression", "value": "1", "state": "known"},
+   {"mark": "compression", "value": "2", "state": "known"},
+   {"mark": "schema", "value": "1.0", "state": "known"},
+   {"mark": "schema", "value": "2.0", "state": "known"},
+   {"mark": "schema", "value": "3.6", "state": "known"},
+   {"mark": "schema", "value": "3.8", "state": "known"}
+  ],
+  "models": [
+   "timsTOF",
+   "timsTOF HT",
+   "timsTOF Ultra"
+  ]},
+ {"id": "bruker-yep",
+  "marks": [
+   {"mark": "start of the file", "value": "'Yellop1.1'", "state": "known"}
+  ],
+  "models": [
+   "HCT ultra II",
+   "esquire Rainforest"
+  ]},
+ {"id": "pnnl-uimf",
+  "marks": [
+   {"mark": "parameter table", "value": "Global_Parameters", "state": "known"}
+  ],
+  "models": [
+   "IMS6"
+  ]},
+ {"id": "sciex-wiff",
+  "marks": [
+   {"mark": "scan block version", "value": "1", "state": "known"},
+   {"mark": "scan block version", "value": "2", "state": "known"},
+   {"mark": "scan block version", "value": "3", "state": "known"}
+  ],
+  "models": [
+   "3200 QTRAP",
+   "4000 QTRAP",
+   "API 4000",
+   "API 5000",
+   "QSTAR Elite",
+   "QSTAR Pulsar",
+   "QSTAR XL",
+   "QTRAP 4500",
+   "QTRAP 5500",
+   "QTRAP 6500",
+   "QTRAP 6500+",
+   "Triple Quad 4500",
+   "Triple Quad 5500",
+   "Triple Quad 6500+",
+   "Triple Quad 7500",
+   "TripleTOF 5600",
+   "TripleTOF 6600",
+   "ZenoTOF 7600"
+  ]},
+ {"id": "shimadzu-lcd",
+  "marks": [
+   {"mark": "file version", "value": "5.01", "state": "known"}
+  ],
+  "models": [
+   "LCMS-2020",
+   "LCMS-8050",
+   "LCMS-8060",
+   "LCMS-8060NX"
+  ]},
+ {"id": "shimadzu-lcd-ittof",
+  "marks": [
+   {"mark": "file version", "value": "3.00", "state": "known"}
+  ],
+  "models": [
+   "LCMS-IT-TOF"
+  ]},
+ {"id": "shimadzu-lcd-qtof",
+  "marks": [
+   {"mark": "file version", "value": "5.01", "state": "known"}
+  ],
+  "models": [
+   "LCMS-9030"
+  ]},
+ {"id": "shimadzu-qgd",
+  "marks": [
+   {"mark": "file version", "value": "2.00", "state": "known"},
+   {"mark": "file version", "value": "4.00", "state": "known"}
+  ],
+  "models": [
+   "GCMS-QP2010",
+   "GCMS-QP2020",
+   "GCMS-QP2020NX",
+   "GCMS-TQ8040",
+   "GCMS-TQ8050",
+   "GCMS-TQ8050NX"
+  ]},
+ {"id": "thermo-raw",
+  "marks": [
+   {"mark": "version", "value": "8", "state": "nearest"},
+   {"mark": "version", "value": "17", "state": "known"},
+   {"mark": "version", "value": "47", "state": "known"},
+   {"mark": "version", "value": "50", "state": "known"},
+   {"mark": "version", "value": "57", "state": "known"},
+   {"mark": "version", "value": "60", "state": "known"},
+   {"mark": "version", "value": "61", "state": "known"},
+   {"mark": "version", "value": "62", "state": "known"},
+   {"mark": "version", "value": "63", "state": "known"},
+   {"mark": "version", "value": "64", "state": "known"},
+   {"mark": "version", "value": "65", "state": "nearest"},
+   {"mark": "version", "value": "66", "state": "known"},
+   {"mark": "version", "value": "67", "state": "nearest", "and_above": true}
+  ],
+  "models": [
+   "Exactive Plus",
+   "Exactive Plus EMR",
+   "ISQ",
+   "ISQ LT",
+   "LCQ Deca XP Plus",
+   "LCQ Fleet",
+   "LTQ",
+   "LTQ FT",
+   "LTQ FT Ultra",
+   "LTQ Orbitrap",
+   "LTQ Orbitrap Discovery",
+   "LTQ Orbitrap Velos",
+   "LTQ Orbitrap XL",
+   "LTQ Velos",
+   "LTQ XL",
+   "LXQ",
+   "Orbitrap Ascend",
+   "Orbitrap Astral",
+   "Orbitrap Astral Zoom",
+   "Orbitrap Eclipse",
+   "Orbitrap Elite",
+   "Orbitrap Exploris 120",
+   "Orbitrap Exploris 240",
+   "Orbitrap Exploris 480",
+   "Orbitrap Fusion",
+   "Orbitrap Fusion Lumos",
+   "Orbitrap ID-X",
+   "Orbitrap IQ-X",
+   "Orbitrap Velos Pro",
+   "Q Exactive",
+   "Q Exactive Focus",
+   "Q Exactive HF",
+   "Q Exactive HF-X",
+   "Q Exactive Plus",
+   "Stellar",
+   "TSQ 9000",
+   "TSQ Altis",
+   "TSQ Altis Plus",
+   "TSQ Quantis",
+   "TSQ Quantiva",
+   "TSQ Quantum Access",
+   "TSQ Quantum Ultra",
+   "TSQ Vantage",
+   "Velos Pro"
+  ]},
+ {"id": "waters-raw",
+  "marks": [
+   {"mark": "_HEADER.TXT version", "value": "01.00", "state": "known"},
+   {"mark": "bytes per point", "value": "2", "state": "known"},
+   {"mark": "bytes per point", "value": "4", "state": "known"},
+   {"mark": "bytes per point", "value": "6", "state": "nearest"},
+   {"mark": "bytes per point", "value": "8", "state": "known"},
+   {"mark": "bytes per point", "value": "12", "state": "known"}
+  ],
+  "models": [
+   "(vuoto)",
+   "ACQ-QDA",
+   "HBB217",
+   "LCT Premier",
+   "QTOF",
+   "QUATTROZQ",
+   "SYNAPT G2-S",
+   "SYNAPT-XS",
+   "SYNAPTG2-Si",
+   "XEVO-G2QTOF",
+   "XEVO-G2SQTOF",
+   "XEVO-G2XSQTOF",
+   "XEVO-TQAbs",
+   "XEVO-TQD",
+   "XEVO-TQMS",
+   "XEVO-TQS",
+   "XEVO-TQSmicro",
+   "XEVO-TQXS"
+  ]}
+]}

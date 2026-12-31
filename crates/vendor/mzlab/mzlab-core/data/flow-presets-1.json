@@ -1,0 +1,112 @@
+{
+  "schema": "flow-presets/1",
+  "doc": "Presets of the Flow button: each one is a list of steps for one kind of acquisition. The compiler (mzlab_core::flow::auto) fills the placeholders: @files (the files of the group), @samples (its samples/1 list), @libraries (the library files given), @lists (the regulatory package given) and @lists+ (the lists after it), @polarity (1 or -1 as the files hold it). A step with `when: set` is there only when an edit (`--set flt.blank_ratio=3`, `--set frm.tol_ppm=5`) names it; `a.table|b.table` reads the first one the plan has, `?a.out` is read only when the plan has the step `a`. Site, app and CLI read this one file.",
+  "presets": [
+    {
+      "id": "auto",
+      "title": "Auto",
+      "doc": "Each group of files gets the preset that fits its acquisition and resolution; the reason is written for every group.",
+      "auto": true
+    },
+    {
+      "id": "q1",
+      "title": "QqQ Q1 scan (also EPI)",
+      "doc": "Full-scan or product-ion files at unit resolution: nominal-mass feature table, no formulas, no row dropped.",
+      "acquisition": ["full", "dda", "sim", "epi", "ms2-targeted"],
+      "resolution": ["lr"],
+      "steps": [
+        {"id": "cen", "step": "spectra.centroid@1", "in": {"source": "@files"}},
+        {"id": "idx", "step": "index.mzidx@1", "in": {"source": "cen.mzml"}},
+        {"id": "est", "step": "features.estimate@1", "in": {"index": "idx.index"}},
+        {"id": "det", "step": "features.detect@3", "preset": "lr", "in": {"index": "idx.index"}, "params": {"polarity": "@polarity"}},
+        {"id": "ali", "step": "features.align@1", "preset": "unit", "in": {"peaks": "det.peaks"}, "params": {"cell_window": true}},
+        {"id": "gap", "step": "features.gapfill@1", "preset": "unit", "in": {"table": "ali.table", "index": "idx.index"}},
+        {"id": "trd", "step": "table.trend@1", "when": "set", "in": {"table": "gap.table", "samples": "@samples"}},
+        {"id": "cnd", "step": "table.conditions@1", "when": "conditions", "in": {"table": "gap.table", "samples": "@samples"}},
+        {"id": "pls", "step": "table.plausible@1", "when": "set", "in": {"table": "gap.table"}},
+        {"id": "flt", "step": "table.filter@2", "when": "set", "in": {"table": "gap.table", "samples": "@samples"}},
+        {"id": "csv", "step": "export.table_csv@1", "in": {"table": "flt.table|gap.table", "samples": "@samples"}}
+      ]
+    },
+    {
+      "id": "mrm",
+      "title": "MRM / SRM",
+      "doc": "SRM chromatograms: the transitions of the files, their peaks aligned by Q1, Q3 and retention time into one table. For a list of your own, or SIM channels, use chrom.transitions.",
+      "acquisition": ["mrm"],
+      "resolution": ["lr", "hr", ""],
+      "steps": [
+        {"id": "mrm", "step": "features.mrm@1", "in": {"source": "@files"}},
+        {"id": "trd", "step": "table.trend@1", "when": "set", "in": {"table": "mrm.table", "samples": "@samples"}},
+        {"id": "cnd", "step": "table.conditions@1", "when": "conditions", "in": {"table": "mrm.table", "samples": "@samples"}},
+        {"id": "pls", "step": "table.plausible@1", "when": "set", "in": {"table": "mrm.table"}},
+        {"id": "flt", "step": "table.filter@2", "when": "set", "in": {"table": "mrm.table", "samples": "@samples"}},
+        {"id": "csv", "step": "export.table_csv@1", "in": {"table": "flt.table|mrm.table", "samples": "@samples"}}
+      ]
+    },
+    {
+      "id": "hrms",
+      "title": "HRMS MS1 / DDA",
+      "doc": "High-resolution full-scan, data-dependent or PRM files with survey scans: feature table with isotope and adduct groups; MS2 scans linked to their feature; with a library, names and their level. Noise floor, minimum height and m/z tolerances come from the files.",
+      "acquisition": ["full", "dda", "ms2-targeted"],
+      "resolution": ["hr"],
+      "steps": [
+        {"id": "cen", "step": "spectra.centroid@1", "in": {"source": "@files"}},
+        {"id": "idx", "step": "index.mzidx@1", "in": {"source": "cen.mzml"}},
+        {"id": "est", "step": "features.estimate@1", "in": {"index": "idx.index"}},
+        {"id": "det", "step": "features.detect@3", "in": {"index": "idx.index"}, "params": {"polarity": "@polarity"}},
+        {"id": "ali", "step": "features.align@1", "in": {"peaks": "det.peaks"}, "params": {"cell_window": true}},
+        {"id": "gap", "step": "features.gapfill@1", "in": {"table": "ali.table", "index": "idx.index"}},
+        {"id": "grp", "step": "features.group@1", "in": {"table": "gap.table"}},
+        {"id": "hal", "step": "table.halogen@1", "when": "set", "in": {"table": "gap.table"}},
+        {"id": "bms", "step": "spectra.ms2@1", "when": "ms2+bkg", "in": {"source": "cen.mzml", "features": "gap.table"}},
+        {"id": "bkg", "step": "table.background@1", "when": "set", "in": {"table": "gap.table", "samples": "@samples", "spectra": "?bms.spectra"}},
+        {"id": "frm", "step": "formula.ms1@1", "when": "set", "in": {"features": "gap.table", "index": "idx.index"}},
+        {"id": "sus", "step": "screen.suspects@1", "when": "suspects", "in": {"table": "gap.table", "samples": "@samples", "suspects": "@suspects", "formulas": "?frm.formulas"}},
+        {"id": "lnk", "step": "features.ms2_link@1", "when": "ms2", "in": {"index": "idx.index", "table": "gap.table"}},
+        {"id": "mat", "step": "table.match@1", "when": "ms2+library", "in": {"table": "gap.table", "samples": "@samples", "index": "idx.index", "library": "@libraries"}},
+        {"id": "lvl", "step": "annot.level@1", "when": "ms2+library", "in": {"candidates": "mat.hits"}},
+        {"id": "reg", "step": "annot.regulatory@1", "when": "lists", "in": {"annot": "lvl.annot", "lists": "@lists", "imported_lists": "@lists+", "table": "gap.table", "samples": "@samples"}},
+        {"id": "trd", "step": "table.trend@1", "when": "set", "in": {"table": "gap.table", "samples": "@samples"}},
+        {"id": "cnd", "step": "table.conditions@1", "when": "conditions", "in": {"table": "gap.table", "samples": "@samples"}},
+        {"id": "pls", "step": "table.plausible@1", "when": "set", "in": {"table": "gap.table"}},
+        {"id": "flt", "step": "table.filter@2", "when": "set", "in": {"table": "gap.table", "samples": "@samples"}},
+        {"id": "csv", "step": "export.table_csv@1", "in": {"table": "flt.table|gap.table", "samples": "@samples"}},
+        {"id": "ms2", "step": "spectra.ms2@1", "when": "ms2+formulas", "in": {"source": "cen.mzml", "features": "csv.report"}},
+        {"id": "fms", "step": "formula.ms2@1", "when": "ms2+formulas", "in": {"spectra": "ms2.spectra", "formulas": "frm.formulas"}, "params": {"by_feature": true}},
+        {"id": "ann", "step": "export.annotations@1", "when": "identified", "in": {"table": "gap.table", "candidates": "?mat.hits", "screen": "?sus.screen", "formulas": "?fms.formulas|frm.formulas", "annot": "?reg.annot|lvl.annot"}}
+      ]
+    },
+    {
+      "id": "dia",
+      "title": "DIA",
+      "doc": "Data-independent files with valid isolation windows: the HRMS feature table and one MS2 spectrum for each feature, made of the fragments that follow its trace; with a library, names and their level. Without valid windows: the HRMS preset, MS1 only.",
+      "acquisition": ["dia"],
+      "resolution": ["hr"],
+      "needs": "windows",
+      "steps": [
+        {"id": "cen", "step": "spectra.centroid@1", "in": {"source": "@files"}},
+        {"id": "idx", "step": "index.mzidx@1", "in": {"source": "cen.mzml"}},
+        {"id": "est", "step": "features.estimate@1", "in": {"index": "idx.index"}},
+        {"id": "det", "step": "features.detect@3", "in": {"index": "idx.index"}, "params": {"polarity": "@polarity"}},
+        {"id": "ali", "step": "features.align@1", "in": {"peaks": "det.peaks"}, "params": {"cell_window": true}},
+        {"id": "gap", "step": "features.gapfill@1", "in": {"table": "ali.table", "index": "idx.index"}},
+        {"id": "grp", "step": "features.group@1", "in": {"table": "gap.table"}},
+        {"id": "hal", "step": "table.halogen@1", "when": "set", "in": {"table": "gap.table"}},
+        {"id": "bkg", "step": "table.background@1", "when": "set", "in": {"table": "gap.table", "samples": "@samples", "spectra": "ms2.spectra"}},
+        {"id": "frm", "step": "formula.ms1@1", "when": "set", "in": {"features": "gap.table", "index": "idx.index"}},
+        {"id": "trd", "step": "table.trend@1", "when": "set", "in": {"table": "gap.table", "samples": "@samples"}},
+        {"id": "cnd", "step": "table.conditions@1", "when": "conditions", "in": {"table": "gap.table", "samples": "@samples"}},
+        {"id": "pls", "step": "table.plausible@1", "when": "set", "in": {"table": "gap.table"}},
+        {"id": "flt", "step": "table.filter@2", "when": "set", "in": {"table": "gap.table", "samples": "@samples"}},
+        {"id": "csv", "step": "export.table_csv@1", "in": {"table": "flt.table|gap.table", "samples": "@samples"}},
+        {"id": "ms2", "step": "spectra.ms2@1", "in": {"source": "cen.mzml", "features": "flt.table|gap.table"}, "params": {"dia_pseudo": true}},
+        {"id": "fms", "step": "formula.ms2@1", "when": "ms2+formulas", "in": {"spectra": "ms2.spectra", "formulas": "frm.formulas"}, "params": {"by_feature": true}},
+        {"id": "sus", "step": "screen.suspects@1", "when": "suspects", "in": {"table": "gap.table", "samples": "@samples", "suspects": "@suspects", "spectra": "ms2.spectra", "formulas": "?frm.formulas"}},
+        {"id": "mat", "step": "spectra.match@1", "when": "ms2+library", "in": {"query": "ms2.spectra", "library": "@libraries"}},
+        {"id": "lvl", "step": "annot.level@1", "when": "ms2+library", "in": {"candidates": "mat.hits"}},
+        {"id": "reg", "step": "annot.regulatory@1", "when": "lists", "in": {"annot": "lvl.annot", "lists": "@lists", "imported_lists": "@lists+", "table": "gap.table", "samples": "@samples"}},
+        {"id": "ann", "step": "export.annotations@1", "when": "identified", "in": {"table": "gap.table", "candidates": "?mat.hits", "screen": "?sus.screen", "formulas": "?fms.formulas|frm.formulas", "annot": "?reg.annot|lvl.annot"}}
+      ]
+    }
+  ]
+}

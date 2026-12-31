@@ -1,0 +1,17 @@
+# Vendored: mzLab (MIT, ../LICENSE), crates/mzlab-picchi of https://github.com/mzCommons/mzlab at
+# commit 92ced82a3002f37ddd6eea2467a621cdf421ee8b. Sources unchanged except where marked `PASS:`;
+# tests, examples and dev-dependencies are left out, the workspace fields are written out, and flate2 uses PASS's backend.
+[package]
+name = "mzlab-picchi"
+description = "mzLab peak picking (peaks, signal, compact sorts): its own crate so the release profile can build it at opt-level 3"
+version = "1.4.3"
+edition = "2024"
+rust-version = "1.97"
+publish = false
+autoexamples = false
+autotests = false
+license = "MIT"
+
+[dependencies]
+# exp/ln from libm on every target: the system library of a native build and the libm port of wasm32 differ in the last bit (docs/agenti/parity.md)
+libm = "0.2"

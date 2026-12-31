@@ -23,9 +23,11 @@ const STAGES = {
   read: 'Reading file', score: 'Scoring spectrum pairs', cluster: 'Clustering', search: 'Searching library', export: 'Writing export',
 };
 /** Vendor formats people commonly try, which msconvert turns into mzML. */
-const CONVERTIBLE = /\.(raw|wiff2?|lcd|qgd|yep)$/i;
+const CONVERTIBLE = /\.(qgd|yep)$/i;
 /** Files of a Bruker or Agilent run, which is the whole `.d` folder. */
-const IN_FOLDER = /\.(d|baf|tdf|tdf_bin|tsf|tsf_bin)$/i;
+const IN_D_FOLDER = /\.(d|baf|tdf|tdf_bin|tsf|tsf_bin)$/i;
+/** Files of a Waters run, which is the whole `.raw` folder. */
+const IN_RAW_FOLDER = /^(_func\d+\.(dat|idx|sts|cdt)|_functns\.inf|_header\.txt|_extern\.inf)$/i;
 /** MS2 tolerances offered as one-click presets. */
 const MS2_PRESETS = {
   high: { 'ms2.tolerance.da': 0.01, 'ms2.tolerance.ppm': 10 },
@@ -238,8 +240,18 @@ function unsupported(name) {
   if (LIBRARY_FILE.test(name)) {
     return `"${name}" is a spectral library. Open a run first, then load the library in the Annotate tab.`;
   }
-  if (IN_FOLDER.test(name)) {
-    return `"${name}" belongs to a .d folder. Use "Choose a .d folder", or drop the whole folder.`;
+  if (IN_D_FOLDER.test(name)) {
+    return `"${name}" belongs to a .d folder. Use "Choose a folder", or drop the whole folder.`;
+  }
+  if (IN_RAW_FOLDER.test(name)) {
+    return `"${name}" belongs to a Waters .raw folder. Use "Choose a folder", or drop the whole folder.`;
+  }
+  if (/\.wiff2$/i.test(name)) {
+    return `PASS does not read "${name}": .wiff2 files are encrypted. Choose or drop the .wiff and .wiff.scan of the run together, or convert it to mzML with ProteoWizard msconvert:\n${convert}`;
+  }
+  if (/\.wiff(\.scan)?$/i.test(name)) {
+    const wiff = name.replace(/\.scan$/i, '');
+    return `A SCIEX run is two files. Choose or drop "${wiff}" and "${wiff}.scan" together.`;
   }
   if (CONVERTIBLE.test(name)) {
     return `PASS does not read "${name}". Convert it to mzML with ProteoWizard msconvert:\n${convert}`;
@@ -247,7 +259,7 @@ function unsupported(name) {
   if (/\.(zip|7z|rar|tar|tgz)(\.gz)?$/i.test(name)) {
     return `"${name}" is an archive. Unpack it and choose the file inside.`;
   }
-  return `"${name}" is not a format PASS reads: mzML, mzXML, mzData, netCDF (.cdf), MGF, MS1 or MS2, also gzipped, or Thermo .raw. Other vendor files can be converted with ProteoWizard msconvert:\n${convert}`;
+  return `"${name}" is not a format PASS reads: mzML, mzXML, mzData, netCDF (.cdf), MGF, MS1 or MS2, also gzipped, Thermo .raw, Shimadzu .lcd or SCIEX .wiff with .wiff.scan. Other vendor files can be converted with ProteoWizard msconvert:\n${convert}`;
 }
 
 /**
@@ -291,18 +303,31 @@ async function folderEntries(directory, below = '') {
   }
 }
 
+/** The first SCIEX run among `files`, as the two files of one run; `null` without a `.wiff` and its `.wiff.scan`. */
+function sciexRun(files) {
+  for (const wiff of files) {
+    if (!/\.wiff$/i.test(wiff.name)) continue;
+    const partner = `${wiff.name}.scan`.toLowerCase();
+    const scan = files.find(({ name }) => name.toLowerCase() === partner);
+    if (scan) return folderRun(wiff.name, [wiff, scan].map((file) => ({ path: file.name, file })));
+  }
+  return null;
+}
+
 /** Take the first run of the files offered, and explain about the rest. */
 function setFiles(files) {
   clearError();
-  const file = files.find((candidate) => RUN_FILE.test(candidate.name)) ?? null;
+  const pair = sciexRun(files);
+  const file = pair ?? files.find((candidate) => RUN_FILE.test(candidate.name)) ?? null;
   if (!file && files.length) {
     showError(new Error(files.slice(0, 3).map(({ name }) => unsupported(name)).join('\n\n')));
   }
+  const used = pair ? 2 : 1;
   const note = $('#file-note');
-  note.hidden = !file || files.length < 2;
+  note.hidden = !file || files.length <= used;
   note.textContent = note.hidden
     ? ''
-    : `PASS analyses one run at a time. Using "${file.name}"; other files ignored: ${formatCount(files.length - 1)}.`;
+    : `PASS analyses one run at a time. Using "${file.name}"; other files ignored: ${formatCount(files.length - used)}.`;
   state.file = file;
   $('#file-name').textContent = file ? file.name : '';
   updateControls();

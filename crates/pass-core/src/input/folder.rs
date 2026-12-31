@@ -1,6 +1,7 @@
-//! Runs stored as a folder: Bruker `.d` (timsTOF TDF and TSF, and BAF) and
-//! Agilent MassHunter `.d`, read by the vendored OpenReadout readers
-//! (`crates/vendor/openreadout`).
+//! Runs stored as a folder or a set of files. Bruker `.d` (timsTOF TDF and TSF,
+//! and BAF) and Agilent MassHunter `.d` are read here by the vendored
+//! OpenReadout readers (`crates/vendor/openreadout`); Waters `.raw` folders and
+//! SCIEX file pairs by [`super::vendor`].
 //!
 //! Peaks are the centroids the instrument stored; a scan stored only as a
 //! profile is handed on as one. A timsTOF MS2 spectrum is the sum over the
@@ -8,7 +9,7 @@
 //! vendors' libraries is refused: targeted and other non-PASEF MS2 of timsTOF
 //! TDF runs, whose frames would be summed whole, and Agilent ion-mobility runs.
 
-use super::{format_error, Output, ReadStats, RunInfo};
+use super::{format_error, vendor, Output, ReadStats, RunInfo};
 use crate::{Error, RawSpectrum, Result};
 use openreadout_agilent_ms::AgilentMsReader;
 use openreadout_bruker_tims::{BrukerBafReader, BrukerTimsReader};
@@ -20,9 +21,9 @@ use std::{collections::BTreeSet, sync::Arc};
 
 pub use openreadout_core::source::{ByteSource, CachedSource, CallbackSource, LocalFile};
 
-/// A run that is a folder of files.
+/// A run that is a folder of files, or files that belong together.
 pub struct Folder {
-    /// Name of the folder, such as `sample.d`.
+    /// Name of the folder, such as `sample.d`, or of the run.
     pub name: String,
     /// Each file's path below the folder, with `/`, and its bytes.
     pub files: Vec<(String, Arc<dyn ByteSource>)>,
@@ -35,7 +36,10 @@ const MARKERS: [&str; 4] = ["analysis.tdf", "analysis.tsf", "analysis.baf", "acq
 /// ion, multiple reaction monitoring and neutral loss.
 const NOT_SPECTRA: [i64; 3] = [2, 256, 2048];
 
-pub(super) fn read(folder: Folder, sink: &mut dyn FnMut(RawSpectrum) -> Result<()>) -> Result<RunInfo> {
+pub(super) fn read(folder: Folder, partial: bool, sink: &mut dyn FnMut(RawSpectrum) -> Result<()>) -> Result<RunInfo> {
+    if vendor::claims(&folder) {
+        return vendor::read_folder(folder, partial, sink);
+    }
     // The run may be the folder chosen, or one inside it.
     let mut runs = BTreeSet::new();
     for (path, _) in &folder.files {
@@ -51,7 +55,7 @@ pub(super) fn read(folder: Folder, sink: &mut dyn FnMut(RawSpectrum) -> Result<(
     let mut runs = runs.into_iter();
     let Some((root, marker)) = runs.next() else {
         return Err(format_error(
-            "this folder holds no run PASS can read: it reads Bruker (timsTOF or BAF) and Agilent MassHunter .d folders; convert others with msconvert",
+            "this folder holds no run PASS can read: it reads Bruker (timsTOF or BAF) and Agilent MassHunter .d folders, Waters .raw folders and SCIEX .wiff with .wiff.scan; convert others with msconvert",
         ));
     };
     if runs.any(|(other, _)| other != root) {
@@ -188,7 +192,7 @@ mod tests {
             name: "chosen".to_owned(),
             files,
         };
-        read(folder, &mut |_| Ok(())).unwrap_err().to_string()
+        read(folder, false, &mut |_| Ok(())).unwrap_err().to_string()
     }
 
     #[test]
