@@ -1,6 +1,6 @@
 //! mzXML and mzData, the XML formats that preceded mzML.
 
-use super::{format_error, inflate, numbers, Output};
+use super::{inflate, numbers, Output};
 use crate::{Error, RawSpectrum, Result};
 use quick_xml::{
     events::{BytesStart, Event},
@@ -9,13 +9,15 @@ use quick_xml::{
 use std::{io::BufRead, str::FromStr};
 
 /// Calls `open` at the start of each element, `close` at its end, with the text
-/// it holds directly. Ends with an error unless the root element was closed.
+/// it holds directly. Returns why the input ran out, unless the root element
+/// was closed.
 fn walk<R: BufRead, S>(
     input: R,
     state: &mut S,
     open: impl Fn(&mut S, &BytesStart) -> Result<()>,
     close: impl Fn(&mut S, &[u8], &[u8]) -> Result<()>,
-) -> Result<()> {
+) -> Result<Option<String>> {
+    let cut = || Some("the file ends early; it is truncated or damaged".to_owned());
     let mut reader = Reader::from_reader(input);
     // An empty element is reported as a start and an end.
     reader.config_mut().expand_empty_elements = true;
@@ -25,9 +27,12 @@ fn walk<R: BufRead, S>(
     let mut rooted = false;
     loop {
         buffer.clear();
-        let event = reader
-            .read_event_into(&mut buffer)
-            .map_err(|e| Error::Format(format!("the XML is damaged ({e})")))?;
+        let event = match reader.read_event_into(&mut buffer) {
+            Ok(event) => event,
+            // A syntax error is the input ending inside a tag, comment or the like.
+            Err(quick_xml::Error::Syntax(_)) => return Ok(cut()),
+            Err(e) => return Err(Error::Format(format!("the XML is damaged ({e})"))),
+        };
         match event {
             Event::Start(element) => {
                 depth += 1;
@@ -46,11 +51,7 @@ fn walk<R: BufRead, S>(
             _ => {}
         }
     }
-    if rooted && depth == 0 {
-        Ok(())
-    } else {
-        Err(format_error("the file ends early; it is truncated or damaged"))
-    }
+    Ok(if rooted && depth == 0 { None } else { cut() })
 }
 
 fn attribute(element: &BytesStart, name: &str) -> Option<String> {
@@ -305,7 +306,7 @@ impl Mzxml<'_, '_> {
     }
 }
 
-pub(super) fn read_mzxml(input: impl BufRead, output: &mut Output) -> Result<()> {
+pub(super) fn read_mzxml(input: impl BufRead, output: &mut Output) -> Result<Option<String>> {
     let mut state = Mzxml {
         output,
         scan: None,
@@ -446,7 +447,7 @@ impl Mzdata<'_, '_> {
     }
 }
 
-pub(super) fn read_mzdata(input: impl BufRead, output: &mut Output) -> Result<()> {
+pub(super) fn read_mzdata(input: impl BufRead, output: &mut Output) -> Result<Option<String>> {
     let mut state = Mzdata {
         output,
         raw: None,
@@ -458,12 +459,12 @@ pub(super) fn read_mzdata(input: impl BufRead, output: &mut Output) -> Result<()
         length: None,
         ion_trap: false,
     };
-    walk(input, &mut state, Mzdata::open, Mzdata::close)?;
+    let cut = walk(input, &mut state, Mzdata::open, Mzdata::close)?;
     match state.declared {
-        Some(n) if n != state.found => Err(Error::Format(format!(
+        Some(n) if cut.is_none() && n != state.found => Err(Error::Format(format!(
             "the file is truncated or damaged: the spectrum list declares {n} spectra but {} could be read",
             state.found
         ))),
-        _ => Ok(()),
+        _ => Ok(cut),
     }
 }

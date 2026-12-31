@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Added
+- A file that is cut off can be read as far as it is complete, on request: the refusal says how many spectra that is, and the run is labelled as partial. A `.raw` file cut in its last tables keeps every peak; one cut before its scan index cannot be recovered.
 - Runs can be mzXML, mzData, ANDI-MS netCDF (`.cdf`), MGF, MS1 or MS2 files as well as mzML, on the website and the command line.
 - Thermo `.raw` files open directly, without conversion.
 - A citation file, a link preview and a "page not found" page.
@@ -17,6 +18,7 @@
 - The plot takes the Data tab. All controls, lists and the run overview are closed sections of one column on the left, which can be hidden, and which changes with the view shown.
 
 ### Fixed
+- netCDF files whose per-scan point counts are larger than the space between scan starts gave each scan points of the following ones. The scan starts are now used, with a warning.
 - Matches of a modified metric are called analogues only when the precursor m/z differs from the library's by more than the MS1 tolerance. The others are candidates like those of an ordinary search, with their mass error, and count as candidate compounds on the Features tab.
 
 ## 3.0.0

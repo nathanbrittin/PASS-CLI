@@ -184,6 +184,8 @@ input[aria-invalid="true"] { border-color: var(--error-fg); border-width: 2px; }
 
 .notice { border-radius: 0.5rem; padding: 0.6rem 0.9rem; margin: 0 0 0.5rem; }
 .notice.error { background: var(--error-bg); color: var(--error-fg); display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
+#error-text { flex: 1; }
+#error-partial { flex: none; color: var(--fg); }
 .notice.warn { background: var(--warn-bg); color: var(--warn-fg); }
 .notice.warn button:not(.primary) { color: var(--fg); }
 .notice.info { background: var(--surface-2); border: 1px solid var(--border); }

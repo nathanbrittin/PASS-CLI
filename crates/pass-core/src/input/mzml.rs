@@ -51,10 +51,10 @@ pub(super) struct SpectrumList {
 
 impl SpectrumList {
     /// `closed`: the input ends with the closing root tag.
-    pub(super) fn verify(self, closed: bool) -> Result<()> {
+    pub(super) fn verify(self, closed: bool) -> Result<Option<String>> {
         if !closed {
-            return Err(format_error(
-                "the file does not end with the closing </mzML> tag; it is truncated or damaged",
+            return Ok(Some(
+                "the file does not end with the closing </mzML> tag; it is truncated or damaged".to_owned(),
             ));
         }
         // A document without a spectrum list is valid and declares nothing.
@@ -72,7 +72,7 @@ impl SpectrumList {
                 self.found
             )));
         }
-        Ok(())
+        Ok(None)
     }
 }
 

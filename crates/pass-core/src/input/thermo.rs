@@ -12,11 +12,15 @@ use std::io::{Read, Seek, SeekFrom};
 pub(super) const MAGIC: &[u8] = b"\x01\xa1F\0i\0n\0n\0i\0g\0a\0n\0";
 
 /// Reads from the start of `source`, whatever its position.
-pub(super) fn read<R: Read + Seek>(mut source: R, output: &mut Output) -> Result<()> {
+pub(super) fn read<R: Read + Seek>(mut source: R, output: &mut Output) -> Result<Option<String>> {
     source.seek(SeekFrom::Start(0))?;
-    let raw = RawFileReader::open(&mut source)
-        .map_err(|e| Error::Format(format!("this Thermo .raw file cannot be read: {e}")))?;
-    // The reader opens what it can of a damaged file; PASS reads all or nothing.
+    let raw = RawFileReader::open(&mut source).map_err(|e| match e {
+        opentfraw::Error::Truncated { .. } => format_error(
+            "the .raw file is cut off before the index of its scans, which is stored near the end; without it the peaks cannot be given times or precursors, so copy the file again from the instrument computer",
+        ),
+        e => Error::Format(format!("this Thermo .raw file cannot be read: {e}")),
+    })?;
+    // The reader opens what it can of a damaged file.
     for warning in &raw.warnings {
         match warning {
             Warning::Truncated { .. } => return Err(format_error("the .raw file is truncated")),
@@ -40,17 +44,20 @@ pub(super) fn read<R: Read + Seek>(mut source: R, output: &mut Output) -> Result
     }
     output.instrument = raw.instrument_model.map(str::to_owned);
 
+    // The scan parameters are the last table of the file: a cut there takes them
+    // from every scan after some point, and nothing else.
+    let mut without = 0u32;
     for index in 0..raw.num_scans {
         let number = raw.run_header.sample_info.first_scan_number + index;
         let damaged = || Error::Format(format!("scan {number} of the .raw file cannot be read"));
         let (record, meta, params) = extract_spectrum_kept(&raw, &mut source, index, false).ok_or_else(damaged)?;
-        // The trailer at the end of the file holds charge and monoisotopic m/z;
-        // the reader leaves it out without a word when the file is cut there.
-        let params = params.ok_or_else(|| {
-            Error::Format(format!(
-                "the .raw file is incomplete or damaged: scan {number} has no scan parameters"
-            ))
-        })?;
+        if params.is_none() {
+            without += 1;
+        } else if without > 0 {
+            return Err(Error::Format(format!(
+                "the .raw file is damaged: scans before {number} have no scan parameters"
+            )));
+        }
         let ms_level = match meta.ms_level.ok_or_else(damaged)? {
             level @ (1 | 2) => level as u8,
             _ => {
@@ -80,7 +87,7 @@ pub(super) fn read<R: Read + Seek>(mut source: R, output: &mut Output) -> Result
             let positive = |v: &f64| v.is_finite() && *v > 0.0;
             let target = precursor.target_mz.filter(positive);
             let width = precursor.isolation_width.filter(positive);
-            let monoisotopic = params.monoisotopic_mz().filter(positive);
+            let monoisotopic = params.as_ref().and_then(|p| p.monoisotopic_mz()).filter(positive);
             let selected = match target {
                 Some(target) => Some(selected_mz(monoisotopic, target, width.unwrap_or(0.0))),
                 None => precursor.selected_mz.filter(positive),
@@ -96,7 +103,12 @@ pub(super) fn read<R: Read + Seek>(mut source: R, output: &mut Output) -> Result
         }
         output.emit(spectrum)?;
     }
-    Ok(())
+    Ok((without > 0).then(|| {
+        format!(
+            "the .raw file is cut off near its end: {without} of {} scans have lost their charge and monoisotopic m/z, so their precursor m/z is the centre of the isolation window",
+            raw.num_scans
+        )
+    }))
 }
 
 /// The precursor m/z as ThermoRawFileParser (`CalculateSelectedIonMz`) reports

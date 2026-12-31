@@ -289,7 +289,7 @@ fn load_into<R: Read + Seek, B: Read + Seek>(
 ) -> Result<Dataset> {
     params.validate().map_err(Error::InvalidParams)?;
     let mut preparer = Preparer::new(params);
-    let info = input::read_run(reader, &mut |s| {
+    let info = input::read_run(reader, params.read_partial, &mut |s| {
         if let Some(raw) = raw.as_deref_mut() {
             raw.push(&s)?;
         }
@@ -303,7 +303,7 @@ fn load_into<R: Read + Seek, B: Read + Seek>(
         Some(blank_reader) => {
             let mut blank_preparer = Preparer::for_blank(params);
             let mut kept = raw.as_deref().map(|raw| BlankRun::new(raw, params.ms1.tolerance));
-            input::read_run(blank_reader, &mut |s| {
+            let info = input::read_run(blank_reader, params.read_partial, &mut |s| {
                 if let Some(kept) = &mut kept {
                     kept.push(&s)?;
                 }
@@ -316,6 +316,11 @@ fn load_into<R: Read + Seek, B: Read + Seek>(
                 Error::Format(message) => Error::Format(format!("blank file: {message}")),
                 other => other,
             })?;
+            let warnings = &mut preparer.dataset.warnings;
+            if let Some(reason) = info.cut {
+                warnings.push(format!("Only part of the blank file was read: {reason}."));
+            }
+            warnings.extend(info.notes.into_iter().map(|note| format!("Blank file: {note}")));
             if let (Some(raw), Some(kept)) = (raw.as_deref_mut(), kept) {
                 raw.blank = Some(Box::new(kept.finish()));
             }
@@ -329,6 +334,10 @@ fn load_into<R: Read + Seek, B: Read + Seek>(
     }
     let stats = info.stats;
     let warnings = &mut preparer.dataset.warnings;
+    if let Some(reason) = info.cut {
+        warnings.push(format!("Only part of this run was read: {reason}."));
+    }
+    warnings.extend(info.notes);
     if stats.empty > 0 {
         warnings.push(format!("{} spectra without peaks were skipped.", stats.empty));
     }

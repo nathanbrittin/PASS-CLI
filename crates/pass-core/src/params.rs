@@ -121,6 +121,8 @@ pub struct Params {
     /// times more intense than the most intense matching blank peak.
     pub blank_fold: f32,
     pub network: NetworkParams,
+    /// Read what is complete of a file that is cut off, instead of refusing it.
+    pub read_partial: bool,
 }
 
 impl Default for Params {
@@ -131,6 +133,7 @@ impl Default for Params {
             centroid_profile: true,
             blank_fold: 3.0,
             network: NetworkParams::default(),
+            read_partial: false,
         }
     }
 }

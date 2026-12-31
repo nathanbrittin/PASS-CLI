@@ -81,8 +81,10 @@
     <noscript><p class="notice error">PASS needs JavaScript and WebAssembly to run.</p></noscript>
     <div id="error" class="notice error" role="alert" hidden>
       <p id="error-text"></p>
+      <button type="button" id="error-partial" class="small" hidden>Read what can be recovered</button>
       <button type="button" id="error-close" class="ghost">Dismiss</button>
     </div>
+    <p id="partial-note" class="notice warn prominent" role="status" hidden></p>
     <p id="settings-stale" class="notice warn" role="status" hidden>
       Settings or the blank have changed since the file was read.
       <button type="button" id="reload" class="small">Read the file again</button>

@@ -3,7 +3,11 @@
 //! and MS2.
 //!
 //! A damaged or truncated file is an error, never a shorter run, as far as the
-//! format lets that be told: MS1 and MS2 text files declare no length.
+//! format lets that be told: MS1 and MS2 text files declare no length. A caller
+//! may ask to read what is complete of a file that is cut off; a file damaged
+//! elsewhere is refused all the same.
+//!
+//! Every reader returns `Some(reason)` when its input ran out before the run did.
 
 mod mzml;
 mod netcdf;
@@ -33,6 +37,10 @@ pub struct RunInfo {
     pub instrument: Option<String>,
     /// The input was gzip-compressed.
     pub gzip: bool,
+    /// Why only part of the run was read; `None` when all of it was.
+    pub cut: Option<String>,
+    /// What else the reader had to assume about the file.
+    pub notes: Vec<String>,
 }
 
 const GZIP_MAGIC: [u8; 2] = [0x1f, 0x8b];
@@ -67,7 +75,7 @@ pub const EXTENSIONS: [&str; 9] = [
 /// Truncation is only detectable at the end of the input, so the sink may have
 /// received spectra before an error is returned; discard them in that case.
 pub fn read_peaks<R: Read + Seek>(reader: R, sink: &mut dyn FnMut(RawSpectrum)) -> Result<ReadStats> {
-    let info = read_run(reader, &mut |spectrum| {
+    let info = read_run(reader, false, &mut |spectrum| {
         if !spectrum.mz.is_empty() {
             sink(spectrum);
         }
@@ -78,29 +86,48 @@ pub fn read_peaks<R: Read + Seek>(reader: R, sink: &mut dyn FnMut(RawSpectrum)) 
 
 /// As [`read_peaks`], but `sink` also receives MS1 and MS2 spectra without
 /// peaks, and may stop the reading with an error.
-pub fn read_run<R: Read + Seek>(mut reader: R, sink: &mut dyn FnMut(RawSpectrum) -> Result<()>) -> Result<RunInfo> {
+///
+/// With `partial`, a file that is cut off gives the spectra it still holds in
+/// full and `RunInfo::cut` says so. Without it that is an error, whose message
+/// ends with how many spectra `partial` would give.
+pub fn read_run<R: Read + Seek>(
+    mut reader: R,
+    partial: bool,
+    sink: &mut dyn FnMut(RawSpectrum) -> Result<()>,
+) -> Result<RunInfo> {
     let magic = read_prefix(&mut reader, thermo::MAGIC.len())?;
     let gzip = magic.starts_with(&GZIP_MAGIC);
     let mut output = Output {
         sink,
         stats: ReadStats::default(),
         instrument: None,
+        notes: Vec::new(),
     };
-    let output = if magic == thermo::MAGIC {
-        thermo::read(reader, &mut output)?;
-        output
+    let cut = if magic == thermo::MAGIC {
+        thermo::read(reader, &mut output)?
     } else {
         let source = io::Cursor::new(magic).chain(reader);
         if gzip {
-            read_document(Tracked::new(MultiGzDecoder::new(source), true), output)
+            read_document(Tracked::new(MultiGzDecoder::new(source), true), &mut output)
         } else {
-            read_document(Tracked::new(source, false), output)
+            read_document(Tracked::new(source, false), &mut output)
         }?
     };
+    if let Some(reason) = &cut {
+        let spectra = output.stats.spectra;
+        if spectra == 0 {
+            return Err(format_error(reason));
+        }
+        if !partial {
+            return Err(Error::Format(format!("{reason}. {spectra} spectra can still be read")));
+        }
+    }
     Ok(RunInfo {
         stats: output.stats,
         instrument: output.instrument,
         gzip,
+        cut,
+        notes: output.notes,
     })
 }
 
@@ -115,10 +142,15 @@ enum Format {
     Msn,
 }
 
-fn read_document<'a, R: Read>(mut source: Tracked<R>, mut output: Output<'a>) -> Result<Output<'a>> {
-    let head = read_prefix(&mut source, HEAD_BYTES);
-    source.check()?;
-    let head = head?;
+fn read_document<R: Read>(mut source: Tracked<R>, output: &mut Output) -> Result<Option<String>> {
+    const GZIP_CUT: &str = "the gzip data ends early; the file is truncated";
+    let mut head = Vec::with_capacity(HEAD_BYTES);
+    let filled = (&mut source).take(HEAD_BYTES as u64).read_to_end(&mut head);
+    // A cut gzip stream still has what came out of it before the end.
+    if !source.ends_early() || head.is_empty() {
+        source.check()?;
+        filled?;
+    }
     let format = recognise(&head)?;
 
     // A parser turns read failures into syntax errors (or end of input), so the
@@ -127,25 +159,35 @@ fn read_document<'a, R: Read>(mut source: Tracked<R>, mut output: Output<'a>) ->
     let buffered = |input| BufReader::with_capacity(BUFFER_BYTES, input);
     let mut declared = None;
     let parsed = match format {
-        Format::Mzml => mzml::read(input, &mut output).map(|list| declared = Some(list)),
-        Format::Mzxml => xml::read_mzxml(buffered(input), &mut output),
-        Format::Mzdata => xml::read_mzdata(buffered(input), &mut output),
-        Format::NetCdf => netcdf::read(input, &mut output),
-        Format::Mgf => text::read_mgf(buffered(input), &mut output),
-        Format::Msn => text::read_msn(buffered(input), &mut output),
+        Format::Mzml => mzml::read(input, output).map(|list| {
+            declared = Some(list);
+            None
+        }),
+        Format::Mzxml => xml::read_mzxml(buffered(input), output),
+        Format::Mzdata => xml::read_mzdata(buffered(input), output),
+        Format::NetCdf => netcdf::read(input, output),
+        Format::Mgf => text::read_mgf(buffered(input), output),
+        Format::Msn => text::read_msn(buffered(input), output),
     };
+    // A gzip stream that ends early has handed the parser all there is.
+    if source.ends_early() {
+        return Ok(Some(GZIP_CUT.to_owned()));
+    }
     source.check()?;
-    parsed?;
+    let cut = parsed?;
 
     // The rest of a gzip stream carries its checksum.
     let rest = io::copy(&mut source, &mut io::sink());
+    if source.ends_early() {
+        return Ok(Some(GZIP_CUT.to_owned()));
+    }
     source.check()?;
     rest?;
 
-    if let Some(list) = declared {
-        list.verify(source.ends_with(b"</mzML>") || source.ends_with(b"</indexedmzML>"))?;
+    match declared {
+        Some(list) => list.verify(source.ends_with(b"</mzML>") || source.ends_with(b"</indexedmzML>")),
+        None => Ok(cut),
     }
-    Ok(output)
 }
 
 fn recognise(head: &[u8]) -> Result<Format> {
@@ -221,6 +263,7 @@ struct Output<'a> {
     sink: &'a mut dyn FnMut(RawSpectrum) -> Result<()>,
     stats: ReadStats,
     instrument: Option<String>,
+    notes: Vec<String>,
 }
 
 impl Output<'_> {
@@ -311,6 +354,15 @@ impl<R: Read> Tracked<R> {
 
     fn ends_with(&self, end: &[u8]) -> bool {
         self.tail.ends_with(end)
+    }
+
+    /// The compressed stream stopped before its end.
+    fn ends_early(&self) -> bool {
+        self.gzip
+            && self
+                .error
+                .as_ref()
+                .is_some_and(|e| e.kind() == io::ErrorKind::UnexpectedEof)
     }
 }
 

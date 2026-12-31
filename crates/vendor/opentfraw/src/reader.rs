@@ -634,7 +634,15 @@ impl RawFileReader {
                     Some(hdr) if !trailer_records_fit(tail, num_scans, hdr.fixed_record_size()) => {
                         // only a schema of the trailer says so: a short file can also be a schema found in another log
                         trailer_cut = hdr.fields.iter().any(|f| is_scan_param_label(&f.label));
-                        (GenericDataHeader { fields: Vec::new() }, GenericRecordStream::empty())
+                        // PASS: records have one size, so a file cut among them still holds the earlier ones.
+                        let size = hdr.fixed_record_size();
+                        let whole = tail.checked_div(size as u64).unwrap_or(0).min(u64::from(num_scans)) as usize;
+                        if trailer_cut && whole > 0 {
+                            let params = GenericRecordStream::new(&mut r, &hdr, run_header.scan_params_addr, whole)?;
+                            (hdr, params)
+                        } else {
+                            (GenericDataHeader { fields: Vec::new() }, GenericRecordStream::empty())
+                        }
                     }
                     Some(hdr) => {
                         let size = hdr.fixed_record_size();

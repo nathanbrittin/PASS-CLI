@@ -54,9 +54,21 @@ fn load(config: &RunConfig) -> Result<Dataset, String> {
     let input = open(&config.input)?;
     let blank = config.blank.as_deref().map(open).transpose()?;
     println!("||    Reading {}", config.input.display());
-    preprocess::load(input, blank, &config.params).map_err(|e| match &config.blank {
-        Some(blank) => format!("reading {} with blank {}: {e}", config.input.display(), blank.display()),
-        None => format!("reading {}: {e}", config.input.display()),
+    preprocess::load(input, blank, &config.params).map_err(|e| {
+        let e = e.to_string();
+        let hint = if e.ends_with("can still be read") {
+            "\nTo read them, set read_partial = true under [params] in the config."
+        } else {
+            ""
+        };
+        match &config.blank {
+            Some(blank) => format!(
+                "reading {} with blank {}: {e}{hint}",
+                config.input.display(),
+                blank.display()
+            ),
+            None => format!("reading {}: {e}{hint}", config.input.display()),
+        }
     })
 }
 

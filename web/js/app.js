@@ -83,6 +83,7 @@ let stage = '';
 function showError(error) {
   console.warn(error);
   $('#error-text').textContent = error?.message || String(error);
+  $('#error-partial').hidden = true;
   $('#error').hidden = false;
   $('#error').scrollIntoView({ block: 'nearest' });
 }
@@ -283,8 +284,9 @@ function chooseBlank(file) {
 function updateStale() {
   const loaded = state.loaded;
   const params = settings.validate();
+  const wanted = loaded && readParams(loaded.file);
   $('#settings-stale').hidden = !loaded
-    || (loaded.blank === state.blank && (!params || JSON.stringify(params) === JSON.stringify(loaded.params)));
+    || (loaded.blank === state.blank && (!wanted || JSON.stringify(wanted) === JSON.stringify(loaded.params)));
   for (const button of document.querySelectorAll('[data-preset]')) {
     button.setAttribute('aria-pressed', String(Boolean(settings.defaults) && settings.matches(MS2_PRESETS[button.dataset.preset])));
   }
@@ -292,6 +294,13 @@ function updateStale() {
   const unchanged = loaded && !state.choosing ? 'defaults' : 'defaults suit high-resolution MS2; open for ion trap';
   $('#settings-state').textContent = !params ? 'needs correction'
     : JSON.stringify(params) === state.defaultParams ? unchanged : 'changed';
+}
+
+/** The settings `file` is read with, or null if one is invalid. A cut file read on request stays so. */
+function readParams(file) {
+  const params = settings.validate();
+  if (params && state.partial === file) params.read_partial = true;
+  return params;
 }
 
 /** Six significant digits hide the f32 round-off of the parameters. */
@@ -318,7 +327,7 @@ function updateResolutionWarning() {
 
 /** The category of a failed load for usage statistics; the message itself is never sent. */
 function loadOutcome({ message }) {
-  if (/truncated|is incomplete:|closing <\/mzml>/i.test(message)) return 'truncated';
+  if (/truncated|is incomplete:|is cut off|closing <\/mzml>/i.test(message)) return 'truncated';
   if (/(out of|not enough) memory/i.test(message)) return 'out_of_memory';
   if (/invalid input file|damaged|file is empty/i.test(message)) return 'bad_file';
   return 'other';
@@ -336,7 +345,7 @@ function resetCarriedTolerance(file) {
 
 async function load(file, blank) {
   resetCarriedTolerance(file);
-  const params = settings.validate();
+  const params = readParams(file);
   if (!params) {
     showTab('data');
     $('#settings-card').open = true;
@@ -345,12 +354,14 @@ async function load(file, blank) {
     return;
   }
   let dataset;
+  let failure;
   const count = file !== state.example && !state.counted.has(file);
   // The previous run stays on screen, and in the engine, until this one is read.
   const done = await runTask('Reading file', async () => {
     try {
       dataset = await state.engine.load(file, blank ? { params, blank } : { params });
     } catch (error) {
+      failure = error;
       // A damaged blank is not a failure of the run that would be reported.
       if (count && error.name !== 'AbortError' && !error.message.includes('blank file')) {
         usage.load({ outcome: loadOutcome(error), sizeBytes: file.size, gzip: /\.gz$/i.test(file.name) });
@@ -358,7 +369,18 @@ async function load(file, blank) {
       throw error;
     }
   });
-  if (!done) return;
+  if (!done) {
+    // A cut file is read only when asked for; the error says how much it still holds.
+    if (failure?.message.includes('can still be read')) {
+      const button = $('#error-partial');
+      button.hidden = false;
+      button.onclick = () => {
+        state.partial = file;
+        load(file, blank);
+      };
+    }
+    return;
+  }
   if (count) {
     state.counted.add(file);
     const { ms1, ms2, compressed, profile, polarity, instrument } = dataset.run;
@@ -443,7 +465,7 @@ async function resumeSession(force = false) {
       + 'its candidates and review marks may land on the wrong spectra.', { apply: true });
     return;
   }
-  const params = settings.validate();
+  const params = readParams(loaded.file);
   if (params && JSON.stringify(params) !== JSON.stringify(loaded.params)) {
     // `load` comes back here once the run is read with these settings.
     await load(loaded.file, state.blank);
@@ -633,6 +655,10 @@ function showOverview() {
   $('#warnings').open = false;
   $('#warnings-title').textContent = warnings.length === 1 ? '1 warning' : `${formatCount(warnings.length)} warnings`;
   $('#warnings-list').replaceChildren(...warnings.map((warning) => h('li', {}, warning)));
+  // A run that is only partly there must not look like a whole one.
+  const partly = dataset.warnings.filter((warning) => warning.startsWith('Only part of'));
+  $('#partial-note').hidden = !partly.length;
+  $('#partial-note').textContent = partly.join(' ');
 
   $('#settings-card').open = false;
 }

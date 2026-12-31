@@ -61,7 +61,7 @@ mzML, mzXML, mzData, ANDI-MS netCDF (`.cdf`), MGF, MS1 and MS2, each also gzippe
 msconvert input.raw --mzML --filter "peakPicking vendor msLevel=1-"
 ```
 
-Thermo `.raw` files are also read directly (not gzipped): PASS takes the centroids the instrument stored, and the precursor m/z as ThermoRawFileParser chooses it. Other vendor formats (`.d`, `.wiff`, `.lcd`, Waters `.raw` folders) are not read; convert them with msconvert. A truncated or inconsistent file is refused rather than read in part; MS1 and MS2 text files declare no length, so their truncation cannot be detected.
+Thermo `.raw` files are also read directly (not gzipped): PASS takes the centroids the instrument stored, and the precursor m/z as ThermoRawFileParser chooses it. Other vendor formats (`.d`, `.wiff`, `.lcd`, Waters `.raw` folders) are not read; convert them with msconvert. A truncated or inconsistent file is refused. For one that is cut off, the message says how many spectra are still complete, and you can ask for them: **Read what can be recovered** on the website, `read_partial = true` under `[params]` on the command line. The run is then labelled as partial. A Thermo `.raw` file can be recovered only if the cut is in its last tables, because the index of its scans sits near the end. MS1 and MS2 text files declare no length, so their truncation cannot be detected.
 
 ### Preprocessing
 

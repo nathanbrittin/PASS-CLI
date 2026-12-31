@@ -10,8 +10,9 @@ use std::io::{BufRead, Read};
 /// Longer lines are not peak lists.
 const MAX_LINE_BYTES: u64 = 4 << 20;
 
-/// Calls `each` with every line, trimmed, and its number.
-fn lines(mut input: impl BufRead, mut each: impl FnMut(&str, usize) -> Result<()>) -> Result<()> {
+/// Calls `each` with every line, trimmed, and its number. Returns true when
+/// the last line could not be read and lacks its newline: the file is cut.
+fn lines(mut input: impl BufRead, mut each: impl FnMut(&str, usize) -> Result<()>) -> Result<bool> {
     let mut bytes = Vec::new();
     for number in 1.. {
         bytes.clear();
@@ -22,9 +23,13 @@ fn lines(mut input: impl BufRead, mut each: impl FnMut(&str, usize) -> Result<()
             return Err(format_error("a line is longer than 4 MB; this is not a peak list"));
         }
         let line = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes);
-        each(String::from_utf8_lossy(line.trim_ascii()).as_ref(), number)?;
+        match each(String::from_utf8_lossy(line.trim_ascii()).as_ref(), number) {
+            Ok(()) => {}
+            Err(Error::Format(_)) if bytes.last() != Some(&b'\n') => return Ok(true),
+            Err(error) => return Err(error),
+        }
     }
-    Ok(())
+    Ok(false)
 }
 
 fn blank(index: u32, ms_level: u8) -> RawSpectrum {
@@ -59,10 +64,10 @@ fn first_number(value: &str) -> Option<f64> {
     value[..end].parse().ok().filter(|v: &f64| v.is_finite())
 }
 
-pub(super) fn read_mgf(input: impl BufRead, output: &mut Output) -> Result<()> {
+pub(super) fn read_mgf(input: impl BufRead, output: &mut Output) -> Result<Option<String>> {
     let mut block: Option<RawSpectrum> = None;
     let mut blocks = 0u32;
-    lines(input, |line, number| {
+    let cut = lines(input, |line, number| {
         if line.is_empty() || line.starts_with(['#', ';', '!', '/']) {
             return Ok(());
         }
@@ -120,20 +125,17 @@ pub(super) fn read_mgf(input: impl BufRead, output: &mut Output) -> Result<()> {
         }
         Ok(())
     })?;
-    if block.is_some() {
-        return Err(format_error("the file ends inside a block; it is truncated or damaged"));
-    }
-    Ok(())
+    Ok((cut || block.is_some()).then(|| "the file ends inside a block; it is truncated or damaged".to_owned()))
 }
 
 /// MS1 and MS2 differ only in that an `S` line of MS2 names a precursor. They
 /// give retention times in minutes and no polarity.
-pub(super) fn read_msn(input: impl BufRead, output: &mut Output) -> Result<()> {
+pub(super) fn read_msn(input: impl BufRead, output: &mut Output) -> Result<Option<String>> {
     let mut block: Option<RawSpectrum> = None;
     let mut blocks = 0u32;
     // `Z` lines of the current block.
     let mut charges = 0u32;
-    lines(input, |line, number| {
+    let cut = lines(input, |line, number| {
         let mut fields = line.split_ascii_whitespace();
         match fields.next() {
             None | Some("H" | "D") => {}
@@ -179,9 +181,11 @@ pub(super) fn read_msn(input: impl BufRead, output: &mut Output) -> Result<()> {
             },
         }
         Ok(())
-    })
-    .and_then(|()| match block.take() {
-        Some(raw) => output.emit(raw),
+    })?;
+    match block.take() {
+        // Its last peaks are missing.
+        Some(_) if cut => Ok(Some("the file ends inside a line; it is truncated".to_owned())),
+        Some(raw) => output.emit(raw).map(|()| None),
         None => Err(format_error("the file holds no spectra")),
-    })
+    }
 }
